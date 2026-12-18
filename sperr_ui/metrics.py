@@ -54,7 +54,9 @@ def compute_chunk_metrics(
 
     pwe_passed: bool | None = None
     if pwe_bound is not None:
-        pwe_passed = bool(maxae <= pwe_bound * 1.0001)
+        scale_mag = max(abs(data_min), abs(data_max), 1.0)
+        f32_ulp = float(np.spacing(np.float32(scale_mag)))
+        pwe_passed = bool(maxae <= pwe_bound * 1.0001 + f32_ulp)
 
     frame_count = int(orig.shape[0]) if orig.ndim >= 3 else 1
 
@@ -136,7 +138,9 @@ def aggregate_raw_metrics(
 
     pwe_passed: bool | None = None
     if pwe_bound is not None:
-        pwe_passed = bool(maxae <= pwe_bound * 1.0001)
+        scale_mag = max(abs(data_min), abs(data_max), 1.0)
+        f32_ulp = float(np.spacing(np.float32(scale_mag)))
+        pwe_passed = bool(maxae <= pwe_bound * 1.0001 + f32_ulp)
 
     return RawMetricsSummary(
         source_file_size=int(source_file_size),

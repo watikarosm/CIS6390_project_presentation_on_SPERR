@@ -21,13 +21,17 @@ class CommandResult:
 def probe_sperr3d_version(sperr3d: Path) -> str:
     try:
         res = subprocess.run(
-            [str(sperr3d), "--version"],
+            [str(sperr3d), "--help"],
             capture_output=True,
             text=True,
             timeout=5,
         )
         out = (res.stdout or res.stderr or "").strip()
-        return out.splitlines()[0] if out else "sperr3d"
+        for line in out.splitlines():
+            clean = line.strip()
+            if clean and not clean.lower().startswith("the following argument"):
+                return clean[:120]
+        return "sperr3d"
     except Exception:
         return "sperr3d"
 
