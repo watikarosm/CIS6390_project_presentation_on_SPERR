@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPERR Media &amp; IR Sequence Compression Lab</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">SP</div>
+      <div>
+        <h1>SPERR Media &amp; IR Sequence Lab</h1>
+        <p class="subtitle">Error-Bounded Scientific Compression &bull; SWIR / MWIR / LWIR / Broadband / Video</p>
+      </div>
+    </div>
+    <div class="status-cluster">
+      <span id="hwBadge" class="pill pill-neutral">Hardware: probing&hellip;</span>
+      <span id="sperrBadge" class="pill pill-neutral">sperr3d: &hellip;</span>
+      <span id="ffmpegBadge" class="pill pill-neutral">ffmpeg: &hellip;</span>
+      <button id="openSettingsBtn" class="btn btn-secondary btn-sm">Settings</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="compress">Compress &amp; Compare</button>
+    <button class="tab" data-tab="batch">Batch Pipeline (Roofline)</button>
+    <button class="tab" data-tab="sweep">Accuracy Sweep</button>
+    <button class="tab" data-tab="restore">Restore Archive</button>
+    <button class="tab" data-tab="history">Run History</button>
+  </nav>
+
+  <main class="shell">
+    <!-- TAB 1: COMPRESS & COMPARE -->
+    <section id="tab-compress" class="tab-panel active">
+      <div class="workspace-grid">
+        <aside class="sidebar">
+          <div class="card">
+            <h2>1. Source Input</h2>
+            <label class="field-label" for="sourcePathInput">Local File or Image Folder Path</label>
+            <div class="input-row">
+              <input id="sourcePathInput" type="text" placeholder="/path/to/video.mp4 or sensor.seq or frames_dir/" />
+              <button id="browseSourceBtn" class="btn btn-secondary btn-sm" type="button">Browse</button>
+            </div>
+            <div class="input-row mt-sm">
+              <button id="inspectBtn" class="btn btn-primary btn-sm" type="button">Inspect Source</button>
+              <label class="btn btn-secondary btn-sm file-btn">
+                Upload File(s)
+                <input id="uploadInput" type="file" multiple hidden />
+              </label>
+            </div>
+            <div id="dropZone" class="drop-zone">Drop video, image sequence, or *.seq files here</div>
+
+            <details id="rawGeomDetails" class="collapsible mt-sm">
+              <summary>Manual Raw .seq Geometry Override</summary>
+              <div class="form-grid-2 mt-xs">
+                <label>Width <input id="rawWidth" type="number" min="1" placeholder="640" /></label>
+                <label>Height <input id="rawHeight" type="number" min="1" placeholder="512" /></label>
+                <label>Dtype
+                  <select id="rawDtype">
+                    <option value="uint16">uint16 (12/14/16-bit)</option>
+                    <option value="uint8">uint8 (8-bit)</option>
+                    <option value="float32">float32 (32-bit)</option>
+                  </select>
+                </label>
+                <label>Endianness
+                  <select id="rawEndian">
+                    <option value="little">Little-endian</option>
+                    <option value="big">Big-endian</option>
+                  </select>
+                </label>
+                <label>Active Bits <input id="rawBitDepth" type="number" min="1" max="32" placeholder="14" /></label>
+                <label>Header Offset (B) <input id="rawHeaderBytes" type="number" min="0" value="0" /></label>
+                <label>Frame Stride (B) <input id="rawStride" type="number" min="0" placeholder="auto" /></label>
+                <label>FPS <input id="rawFps" type="number" min="1" step="0.1" value="30" /></label>
+              </div>
+              <label class="checkbox-row mt-xs">
+                <input id="useRawOverride" type="checkbox" /> Apply manual raw .seq geometry
+              </label>
+            </details>
+
+            <div id="sourceMetaCard" class="meta-box hidden mt-sm">
+              <div class="meta-header">
+                <span id="metaTypePill" class="pill pill-accent">VIDEO</span>
+                <select id="bandTagSelect" aria-label="Spectral Band Tag">
+                  <option value="Visible">Visible</option>
+                  <option value="SWIR">SWIR</option>
+                  <option value="MWIR">MWIR</option>
+                  <option value="LWIR">LWIR</option>
+                  <option value="Broadband">Broadband</option>
+                </select>
+              </div>
+              <div id="sourceMetaGrid" class="meta-grid"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2>2. SPERR &amp; Slicing</h2>
+            <div class="form-grid-2">
+              <label>SPERR Mode
+                <select id="sperrModeSelect">
+                  <option value="pwe">PWE (Max Point-Wise Error)</option>
+                  <option value="psnr">PSNR (Target dB)</option>
+                  <option value="bpp">BPP (Bits Per Pixel)</option>
+                </select>
+              </label>
+              <label>Target Value
+                <input id="sperrValueInput" type="number" step="any" value="0.01" />
+              </label>
+              <label>Color Mode
+                <select id="colorModeSelect">
+                  <option value="grayscale">Grayscale / Single-Band</option>
+                  <option value="rgb">RGB (Per-Channel 3D)</option>
+                </select>
+              </label>
+              <label>Chunk Size (frames)
+                <input id="chunkSizeInput" type="number" min="1" value="100" />
+              </label>
+              <label>Start Frame
+                <input id="startFrameInput" type="number" min="0" value="0" />
+              </label>
+              <label>End Frame (blank=all)
+                <input id="endFrameInput" type="number" min="1" placeholder="all" />
+              </label>
+              <label>Decompress Scope
+                <select id="decompScopeSelect">
+                  <option value="all">All Chunks</option>
+                  <option value="first">First Chunk Only (Fast)</option>
+                </select>
+              </label>
+              <label>Encode Preview MP4
+                <select id="buildMp4Select">
+                  <option value="true">Yes (FFmpeg)</option>
+                  <option value="false">No (RAW metrics only)</option>
+                </select>
+              </label>
+            </div>
+            <p id="pweHelperText" class="helper-text mt-xs">Tip: PWE is in native sensor units unless [0, 1] normalization is enabled.</p>
+            <label class="checkbox-row mt-xs">
+              <input id="normalize01Check" type="checkbox" /> Normalize native sensor values to [0, 1] before SPERR
+            </label>
+            <label class="checkbox-row mt-xs">
+              <input id="autoPurgeCheck" type="checkbox" /> Auto-purge temporary .raw files after compression &amp; metrics
+            </label>
+          </div>
+
+          <div class="card">
+            <h2>3. Roofline Concurrency Plan</h2>
+            <div id="rooflineBox" class="roofline-box">
+              <div class="roofline-row">
+                <span id="rooflineSummary">Auto: calculating&hellip;</span>
+                <span id="rooflineBottleneck" class="pill pill-neutral">&mdash;</span>
+              </div>
+              <div id="rooflineRamText" class="helper-text"></div>
+              <div id="rooflineWarning" class="warn-banner hidden"></div>
+            </div>
+            <details class="collapsible mt-xs">
+              <summary>Manual Thread Override</summary>
+              <div class="form-grid-2 mt-xs">
+                <label>OMP Threads <input id="manualOmpInput" type="number" min="1" placeholder="auto" /></label>
+                <label>Workers <input id="manualWorkersInput" type="number" min="1" placeholder="auto" /></label>
+              </div>
+            </details>
+            <button id="runPipelineBtn" class="btn btn-primary btn-block mt-sm" type="button">
+              Run SPERR Compression &amp; Verification
+            </button>
+          </div>
+        </aside>
+
+        <section class="main-col">
+          <!-- Progress & Logs -->
+          <div id="progressCard" class="card hidden">
+            <div class="row-between">
+              <strong id="progressStage">Idle</strong>
+              <span id="progressPct" class="mono">0%</span>
+            </div>
+            <div class="progress-track mt-xs">
+              <div id="progressBar" class="progress-fill" style="width:0%"></div>
+            </div>
+            <p id="progressMsg" class="helper-text mt-xs"></p>
+            <div id="throughputPills" class="pill-row mt-xs"></div>
+          </div>
+
+          <!-- KPI Cards -->
+          <div id="kpiRow" class="kpi-grid hidden">
+            <div class="kpi-card">
+              <span class="kpi-label">Compression Ratio</span>
+              <strong id="kpiRatio" class="kpi-value">&mdash;</strong>
+              <span id="kpiSizes" class="kpi-sub"></span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Storage Size Reduction</span>
+              <strong id="kpiReduction" class="kpi-value">&mdash;</strong>
+              <span id="kpiVsSource" class="kpi-sub"></span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">SPERR RAW PSNR</span>
+              <strong id="kpiPsnr" class="kpi-value">&mdash;</strong>
+              <span id="kpiRmse" class="kpi-sub"></span>
+            </div>
+            <div class="kpi-card">
+              <span class="kpi-label">Max Absolute Error</span>
+              <strong id="kpiMaxAe" class="kpi-value">&mdash;</strong>
+              <span id="kpiPweBadge" class="pill pill-neutral mt-xs">PWE</span>
+            </div>
+          </div>
+
+          <!-- Interactive Before/After Viewer -->
+          <div id="viewerCard" class="card">
+            <div class="row-between wrap-gap">
+              <h2>Interactive Before / After Inspector</h2>
+              <div class="btn-group" id="viewModeGroup">
+                <button class="btn btn-sm active" data-view="split">Split Slider</button>
+                <button class="btn btn-sm" data-view="side">Side-by-Side</button>
+                <button class="btn btn-sm" data-view="heatmap">Error Heatmap</button>
+                <button class="btn btn-sm" data-view="mp4">MP4 Playback</button>
+              </div>
+            </div>
+
+            <div class="viewer-controls mt-sm">
+              <button id="playPauseBtn" class="btn btn-secondary btn-sm" type="button">Play</button>
+              <input id="frameSlider" type="range" min="0" max="0" value="0" />
+              <span id="frameCounter" class="mono">Frame 0 / 0</span>
+              <label class="inline-ctrl">Stretch
+                <select id="stretchSelect">
+                  <option value="minmax">Min-Max</option>
+                  <option value="p2_98">2%&ndash;98% Percentile</option>
+                  <option value="manual">Manual</option>
+                </select>
+              </label>
+              <span id="manualWindowGroup" class="inline-ctrl hidden">
+                <input id="vminInput" type="number" step="any" placeholder="min" class="input-tiny" />
+                <input id="vmaxInput" type="number" step="any" placeholder="max" class="input-tiny" />
+              </span>
+              <label class="inline-ctrl">Colormap
+                <select id="colormapSelect">
+                  <option value="gray">Grayscale</option>
+                  <option value="inferno">Inferno (Thermal)</option>
+                  <option value="viridis">Viridis</option>
+                  <option value="turbo">Turbo</option>
+                </select>
+              </label>
+            </div>
+
+            <div id="purgedBanner" class="warn-banner hidden mt-sm">
+              Temporary <code>.raw</code> files have been purged to save disk space. Switch to <strong>MP4 Playback</strong> or rehydrate from the compressed <code>.stream</code> archive.
+              <button id="rehydrateBtn" class="btn btn-primary btn-sm ml-sm" type="button">Rehydrate from .stream</button>
+            </div>
+
+            <div id="canvasStage" class="canvas-stage mt-sm">
+              <div id="viewerPlaceholder" class="placeholder">
+                Run a compression job or open a previous run from <strong>Run History</strong> to inspect frames.
+              </div>
+              <div id="splitContainer" class="split-container hidden">
+                <canvas id="splitCanvas"></canvas>
+                <div id="splitHandle" class="split-handle" style="left:50%">
+                  <span class="split-label left">ORIG</span>
+                  <span class="split-label right">SPERR</span>
+                </div>
+              </div>
+              <div id="sideContainer" class="side-container hidden">
+                <div class="side-pane">
+                  <span class="pane-tag">Original (float32)</span>
+                  <canvas id="origCanvas"></canvas>
+                </div>
+                <div class="side-pane">
+                  <span class="pane-tag">SPERR Decompressed (float32)</span>
+                  <canvas id="reconCanvas"></canvas>
+                </div>
+              </div>
+              <div id="heatmapContainer" class="heatmap-container hidden">
+                <span class="pane-tag">Spatial Error Heatmap |Original &minus; Decompressed|</span>
+                <canvas id="heatmapCanvas"></canvas>
+              </div>
+              <div id="mp4Container" class="side-container hidden">
+                <div class="side-pane">
+                  <span class="pane-tag">Original Anchored MP4</span>
+                  <video id="origVideo" controls loop playsinline></video>
+                </div>
+                <div class="side-pane">
+                  <span class="pane-tag">SPERR Reconstructed MP4</span>
+                  <video id="reconVideo" controls loop playsinline></video>
+                </div>
+              </div>
+            </div>
+
+            <div class="row-between mt-sm wrap-gap">
+              <div id="pixelReadout" class="mono pixel-readout">Hover over canvas for exact float32 pixel readout (orig / recon / |err|)</div>
+              <div class="btn-group">
+                <button id="purgeRawBtn" class="btn btn-secondary btn-sm hidden" type="button">Purge Temp .raw</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Detailed Metrics & Exports -->
+          <div id="metricsCard" class="card hidden">
+            <div class="row-between wrap-gap">
+              <h2>Storage &amp; Accuracy Report</h2>
+              <div class="btn-group">
+                <a id="expArchiveBtn" class="btn btn-primary btn-sm" href="#">Download .stream Archive (.zip)</a>
+                <a id="expMp4Btn" class="btn btn-secondary btn-sm" href="#">MP4</a>
+                <a id="expTiffBtn" class="btn btn-secondary btn-sm" href="#">TIFF Seq</a>
+                <a id="expCsvBtn" class="btn btn-secondary btn-sm" href="#">CSV</a>
+                <a id="expJsonBtn" class="btn btn-secondary btn-sm" href="#">JSON</a>
+              </div>
+            </div>
+            <div class="table-wrap mt-sm">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Layer</th>
+                    <th>Original / RAW Size</th>
+                    <th>Compressed / Recon Size</th>
+                    <th>Ratio</th>
+                    <th>Size Reduction</th>
+                    <th>MAE</th>
+                    <th>RMSE</th>
+                    <th>MaxAE</th>
+                    <th>PSNR</th>
+                  </tr>
+                </thead>
+                <tbody id="metricsSummaryBody"></tbody>
+              </table>
+            </div>
+
+            <details class="collapsible mt-sm">
+              <summary>Per-Chunk Metrics &amp; Command Log</summary>
+              <div class="table-wrap mt-xs">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>Chunk</th>
+                      <th>Ch</th>
+                      <th>Frames</th>
+                      <th>RAW (B)</th>
+                      <th>Stream (B)</th>
+                      <th>Ratio</th>
+                      <th>MAE</th>
+                      <th>MaxAE</th>
+                      <th>PSNR</th>
+                      <th>PWE</th>
+                    </tr>
+                  </thead>
+                  <tbody id="chunkMetricsBody"></tbody>
+                </table>
+              </div>
+              <pre id="commandLogPre" class="cmd-log mt-xs"></pre>
+            </details>
+          </div>
+        </section>
+      </div>
+    </section>
+
+    <!-- TAB 2: BATCH PIPELINE (ROOFLINE MULTIPROCESSING) -->
+    <section id="tab-batch" class="tab-panel">
+      <div class="card">
+        <div class="row-between wrap-gap">
+          <div>
+            <h2>Multi-Video &amp; Multi-Sensor Batch Pipeline (Roofline Multiprocessing)</h2>
+            <p class="helper-text">Queue multiple videos, image folders, or SWIR/MWIR/LWIR/broadband *.seq files. Workers and <code>OMP_NUM_THREADS</code> are sized automatically via the Roofline model.</p>
+          </div>
+          <div class="btn-group">
+            <button id="batchAddCurrentBtn" class="btn btn-secondary btn-sm" type="button">+ Add Current Source</button>
+            <button id="batchBrowseAddBtn" class="btn btn-secondary btn-sm" type="button">+ Browse &amp; Add</button>
+            <button id="batchClearBtn" class="btn btn-secondary btn-sm" type="button">Clear Queue</button>
+          </div>
+        </div>
+
+        <div class="form-grid-4 mt-sm">
+          <label>SPERR Mode
+            <select id="batchSperrMode">
+              <option value="pwe">PWE</option>
+              <option value="psnr">PSNR</option>
+              <option value="bpp">BPP</option>
+            </select>
+          </label>
+          <label>Target Value <input id="batchSperrValue" type="number" step="any" value="0.01" /></label>
+          <label>Chunk Size <input id="batchChunkSize" type="number" min="1" value="100" /></label>
+          <label>Max I/O Workers <input id="batchMaxIo" type="number" min="1" value="4" /></label>
+          <label>Manual Workers (blank=Auto) <input id="batchManualWorkers" type="number" min="1" placeholder="auto" /></label>
+          <label>Manual OMP Threads <input id="batchManualOmp" type="number" min="1" placeholder="auto" /></label>
+          <label class="checkbox-row"><input id="batchBuildMp4" type="checkbox" checked /> Build Preview MP4s</label>
+          <label class="checkbox-row"><input id="batchAutoPurge" type="checkbox" /> Auto-purge temp .raw</label>
+        </div>
+
+        <div id="batchRooflineBanner" class="roofline-box mt-sm">
+          <div class="roofline-row">
+            <span id="batchRooflineText">Add files to compute Roofline multiprocessing plan.</span>
+            <span id="batchBottleneckPill" class="pill pill-neutral">&mdash;</span>
+          </div>
+        </div>
+
+        <div class="table-wrap mt-sm">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Source Path</th>
+                <th>Band</th>
+                <th>Color</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="batchQueueBody"></tbody>
+          </table>
+        </div>
+
+        <button id="runBatchBtn" class="btn btn-primary mt-sm" type="button">Run Roofline Batch Pipeline</button>
+
+        <div id="batchProgressBox" class="mt-sm hidden">
+          <div class="row-between">
+            <strong id="batchProgressMsg">Running batch&hellip;</strong>
+            <span id="batchProgressPct" class="mono">0%</span>
+          </div>
+          <div class="progress-track mt-xs">
+            <div id="batchProgressBar" class="progress-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div id="batchResultsBox" class="mt-sm hidden">
+          <h3>Batch Aggregate Results</h3>
+          <div id="batchAggSummary" class="pill-row mt-xs"></div>
+          <div class="table-wrap mt-xs">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Source</th>
+                  <th>Band</th>
+                  <th>Status</th>
+                  <th>Compression Ratio</th>
+                  <th>Size Reduction</th>
+                  <th>MaxAE</th>
+                  <th>PSNR</th>
+                  <th>Inspect</th>
+                </tr>
+              </thead>
+              <tbody id="batchResultsBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ACCURACY SWEEP -->
+    <section id="tab-sweep" class="tab-panel">
+      <div class="card">
+        <h2>Accuracy vs. Storage Sweep</h2>
+        <p class="helper-text">Test multiple SPERR targets on one preview chunk to find the highest storage reduction that still meets your accuracy tolerance.</p>
+        <div class="form-grid-4 mt-sm">
+          <label>Source Path <input id="sweepPathInput" type="text" placeholder="Uses current source if blank" /></label>
+          <label>SPERR Mode
+            <select id="sweepModeSelect">
+              <option value="pwe">PWE</option>
+              <option value="psnr">PSNR</option>
+              <option value="bpp">BPP</option>
+            </select>
+          </label>
+          <label>Targets (comma-separated) <input id="sweepTargetsInput" type="text" value="1.0, 0.1, 0.01, 0.001" /></label>
+          <label>Sample Frames <input id="sweepChunkInput" type="number" min="1" value="50" /></label>
+        </div>
+        <button id="runSweepBtn" class="btn btn-primary mt-sm" type="button">Run Accuracy Sweep</button>
+
+        <div id="sweepStatus" class="helper-text mt-xs"></div>
+        <div id="sweepChartWrap" class="svg-chart-wrap mt-sm hidden"></div>
+        <div id="sweepTableWrap" class="table-wrap mt-sm hidden">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Target</th>
+                <th>RAW Size</th>
+                <th>Stream Size</th>
+                <th>Compression Ratio</th>
+                <th>Size Reduction</th>
+                <th>MAE</th>
+                <th>RMSE</th>
+                <th>MaxAE</th>
+                <th>PSNR</th>
+                <th>PWE</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="sweepResultsBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: RESTORE ARCHIVE -->
+    <section id="tab-restore" class="tab-panel">
+      <div class="card">
+        <h2>Restore / Decompress SPERR Archive</h2>
+        <p class="helper-text">Decompress any saved <code>manifest.json</code> + <code>.stream</code> archive back to full-precision <code>float32 .raw</code>, 16-bit TIFF sequence, PNG sequence, or MP4 without needing the original source file.</p>
+        <div class="form-grid-3 mt-sm">
+          <label>Archive Run or Manifest Path
+            <div class="input-row">
+              <input id="restoreManifestInput" type="text" placeholder="/path/to/runs/<run_id>/manifest.json" />
+              <button id="browseRestoreBtn" class="btn btn-secondary btn-sm" type="button">Browse</button>
+            </div>
+          </label>
+          <label>Output Format
+            <select id="restoreFormatSelect">
+              <option value="mp4">MP4 Video (Anchored)</option>
+              <option value="raw">Full-Precision float32 RAW (.raw)</option>
+              <option value="tiff">16-bit / 8-bit TIFF Sequence (.zip)</option>
+              <option value="png">PNG Image Sequence (.zip)</option>
+            </select>
+          </label>
+          <label>FPS Override (optional)
+            <input id="restoreFpsInput" type="number" step="0.1" min="1" placeholder="from manifest" />
+          </label>
+        </div>
+        <button id="runRestoreBtn" class="btn btn-primary mt-sm" type="button">Decompress &amp; Restore Archive</button>
+        <div id="restoreResultBox" class="meta-box hidden mt-sm"></div>
+      </div>
+    </section>
+
+    <!-- TAB 5: RUN HISTORY -->
+    <section id="tab-history" class="tab-panel">
+      <div class="card">
+        <div class="row-between wrap-gap">
+          <h2>Run History</h2>
+          <div class="btn-group">
+            <select id="historyBandFilter" aria-label="Filter by Band">
+              <option value="">All Bands</option>
+              <option value="SWIR">SWIR</option>
+              <option value="MWIR">MWIR</option>
+              <option value="LWIR">LWIR</option>
+              <option value="Broadband">Broadband</option>
+              <option value="Visible">Visible</option>
+            </select>
+            <button id="refreshHistoryBtn" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+          </div>
+        </div>
+        <div class="table-wrap mt-sm">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Run ID</th>
+                <th>Band</th>
+                <th>Source</th>
+                <th>Dims</th>
+                <th>SPERR</th>
+                <th>Ratio</th>
+                <th>Reduction</th>
+                <th>PSNR</th>
+                <th>MaxAE</th>
+                <th>Action</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Directory Browser Modal -->
+  <div id="browseModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="row-between">
+        <h3>Browse Local Files &amp; Folders</h3>
+        <button id="closeBrowseBtn" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <div class="input-row mt-xs">
+        <button id="browseUpBtn" class="btn btn-secondary btn-sm" type="button">&uarr; Up</button>
+        <input id="browseCurrentInput" type="text" />
+        <button id="browseGoBtn" class="btn btn-secondary btn-sm" type="button">Go</button>
+        <button id="browseSelectDirBtn" class="btn btn-primary btn-sm" type="button">Select Folder</button>
+      </div>
+      <div id="browseList" class="browse-list mt-sm"></div>
+    </div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true">
+    <div class="modal-card modal-sm">
+      <div class="row-between">
+        <h3>Binary &amp; Tool Settings</h3>
+        <button id="closeSettingsBtn" class="btn btn-secondary btn-sm" type="button">Close</button>
+      </div>
+      <label class="field-label mt-sm">sperr3d Executable Path
+        <input id="settingsSperrInput" type="text" placeholder="/path/to/sperr3d" />
+      </label>
+      <label class="field-label mt-sm">ffmpeg Executable Path
+        <input id="settingsFfmpegInput" type="text" placeholder="/usr/bin/ffmpeg" />
+      </label>
+      <div class="row-end mt-sm">
+        <button id="saveSettingsBtn" class="btn btn-primary btn-sm" type="button">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

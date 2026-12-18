@@ -1,3 +1,15 @@
+## Interactive SPERR Media & IR Sequence Web UI
+
+This repository includes a local, cross-platform **FastAPI + Zero-Build Web UI** for compressing and verifying **standard videos** (`MP4`, `MOV`, `MKV`, `AVI`, `WebM`), **image sequences** (`PNG`, `JPG`, `8/16-bit TIFF`, `BMP`), and **SWIR / MWIR / LWIR / Broadband `*.seq` files** (auto-detecting NorPix StreamPix & FLIR FFF headers, with a manual raw-geometry fallback), including **Roofline-guided multiprocessing** for multi-file batch pipelines.
+
+```bash
+pip install -r requirements.txt
+python3 scripts/build_sperr.py      # Builds NCAR/SPERR sperr3d with OpenMP into build/sperr/
+python3 run_ui.py --port 8000       # Open http://127.0.0.1:8000 in your browser
+```
+
+---
+
 ## Introduction
 
 This version of SPERR was created to understand the original paper, which I left the README and most thing untouched.  The idea was that since I had to give 
