@@ -1,2 +1,8 @@
-numpy 
+numpy
 opencv-python
+fastapi
+uvicorn[standard]
+python-multipart
+Pillow
+pytest
+httpx

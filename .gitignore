@@ -90,3 +90,9 @@ __pycache__/
 checkpoints/
 features/
 logs/
+
+# SPERR UI runtime & local env
+runs/
+uploads/
+.venv/
+.superpowers/
