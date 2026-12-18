@@ -140,3 +140,12 @@ def test_health_hardware_inspect_run_purge_rehydrate(tmp_path: Path):
     fr_restored = client.get(f"/api/runs/{run_id}/frame?index=0&view=orig")
     assert fr_restored.status_code == 200
     assert fr_restored.content[:4] == b"\x89PNG"
+
+
+def test_frontend_escapes_dynamic_html_fields():
+    repo_root = Path(__file__).resolve().parents[1]
+    js = (repo_root / "sperr_ui" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "function escapeHtml(" in js
+    assert "escapeHtml(item.source_path)" in js
+    assert "escapeHtml(e.name)" in js
+    assert "escapeHtml(res.output_path)" in js

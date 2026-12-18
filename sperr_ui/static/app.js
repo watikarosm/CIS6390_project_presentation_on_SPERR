@@ -21,6 +21,15 @@
 
   const $ = (id) => document.getElementById(id);
 
+  function escapeHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function fmtBytes(n) {
     if (n === null || n === undefined) return "—";
     const units = ["B", "KB", "MB", "GB", "TB"];
@@ -666,9 +675,9 @@
         (item, idx) => `
       <tr>
         <td>${idx + 1}</td>
-        <td>${item.source_path}</td>
-        <td>${item.band_tag}</td>
-        <td>${item.color_mode}</td>
+        <td>${escapeHtml(item.source_path)}</td>
+        <td>${escapeHtml(item.band_tag)}</td>
+        <td>${escapeHtml(item.color_mode)}</td>
         <td><button class="btn btn-secondary btn-sm" data-rm-batch="${idx}">Remove</button></td>
       </tr>`
       )
@@ -787,14 +796,14 @@
           const rm = it.raw_metrics;
           return `
           <tr>
-            <td>${it.source_path.split(/[\\/]/).pop()}</td>
-            <td>${it.band_tag}</td>
-            <td>${it.status}${it.error ? `: ${it.error}` : ""}</td>
+            <td>${escapeHtml(it.source_path.split(/[\\/]/).pop())}</td>
+            <td>${escapeHtml(it.band_tag)}</td>
+            <td>${escapeHtml(it.status)}${it.error ? `: ${escapeHtml(it.error)}` : ""}</td>
             <td>${rm ? `${rm.compression_ratio.toFixed(2)}:1` : "—"}</td>
             <td>${rm ? `${rm.size_reduction_pct.toFixed(2)}%` : "—"}</td>
             <td>${rm ? fmtNum(rm.maxae, 6) : "—"}</td>
             <td>${rm ? rm.psnr_display : "—"}</td>
-            <td>${it.run_id ? `<button class="btn btn-secondary btn-sm" data-open-run="${it.run_id}">Open</button>` : "—"}</td>
+            <td>${it.run_id ? `<button class="btn btn-secondary btn-sm" data-open-run="${escapeHtml(it.run_id)}">Open</button>` : "—"}</td>
           </tr>`;
         })
         .join("");
@@ -929,7 +938,7 @@
       const dlUrl = `/api/restore/download?path=${encodeURIComponent(res.output_path)}`;
       $("restoreResultBox").innerHTML = `
         <div class="row-between wrap-gap">
-          <span>Restored <strong>${res.frames}</strong> frames as <strong>${res.format.toUpperCase()}</strong>: <code>${res.output_path}</code></span>
+          <span>Restored <strong>${res.frames}</strong> frames as <strong>${res.format.toUpperCase()}</strong>: <code>${escapeHtml(res.output_path)}</code></span>
           <a class="btn btn-primary btn-sm" href="${dlUrl}">Download Restored Output</a>
         </div>`;
     } catch (e) {
@@ -950,22 +959,22 @@
           const rm = r.raw_metrics;
           return `
           <tr>
-            <td>${r.run_id}</td>
-            <td><span class="pill pill-accent">${r.band_tag}</span></td>
-            <td>${r.source_path.split(/[\\/]/).pop()}</td>
+            <td>${escapeHtml(r.run_id)}</td>
+            <td><span class="pill pill-accent">${escapeHtml(r.band_tag)}</span></td>
+            <td>${escapeHtml(r.source_path.split(/[\\/]/).pop())}</td>
             <td>${r.width}×${r.height} (${r.frame_count}f)</td>
             <td>${r.sperr_mode}=${r.sperr_value}</td>
             <td>${rm ? `${rm.compression_ratio.toFixed(2)}:1` : "—"}</td>
             <td>${rm ? `${rm.size_reduction_pct.toFixed(2)}%` : "—"}</td>
             <td>${rm ? rm.psnr_display : "—"}</td>
             <td>${rm ? fmtNum(rm.maxae, 6) : "—"}</td>
-            <td><button class="btn btn-secondary btn-sm" data-open-run="${r.run_id}">Inspect</button></td>
+            <td><button class="btn btn-secondary btn-sm" data-open-run="${escapeHtml(r.run_id)}">Inspect</button></td>
           </tr>`;
         })
         .join("");
       bindOpenRunButtons();
     } catch (e) {
-      $("historyBody").innerHTML = `<tr><td colspan="10">Error: ${e.message}</td></tr>`;
+      $("historyBody").innerHTML = `<tr><td colspan="10">Error: ${escapeHtml(e.message)}</td></tr>`;
     }
   }
 
@@ -1004,7 +1013,7 @@
         .map(
           (e) => `
         <div class="browse-item" data-path="${encodeURIComponent(e.path)}" data-dir="${e.is_dir}">
-          <span>${e.is_dir ? "📁" : "📄"} ${e.name}</span>
+          <span>${e.is_dir ? "📁" : "📄"} ${escapeHtml(e.name)}</span>
           <span class="mono helper-text">${e.is_dir ? "DIR" : fmtBytes(e.size)}</span>
         </div>`
         )
