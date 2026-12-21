@@ -41,7 +41,9 @@ def _make_norpix_seq(path: Path, frames: int = 12, width: int = 32, height: int 
     return data
 
 
-def _make_flir_seq(path: Path, frames: int = 6, width: int = 32, height: int = 24) -> np.ndarray:
+def _make_flir_seq(
+    path: Path, frames: int = 6, width: int = 32, height: int = 24, endian: str = ">"
+) -> np.ndarray:
     data = np.zeros((frames, height, width), dtype=np.uint16)
     with path.open("wb") as f:
         for i in range(frames):
@@ -52,9 +54,9 @@ def _make_flir_seq(path: Path, frames: int = 6, width: int = 32, height: int = 2
             # 64-byte FFF header
             fff_hdr = bytearray(64)
             fff_hdr[0:4] = b"FFF\x00"
-            struct.pack_into(">I", fff_hdr, 20, 100)  # version
-            struct.pack_into(">I", fff_hdr, 24, 64)   # index offset
-            struct.pack_into(">I", fff_hdr, 28, 1)    # index count
+            struct.pack_into(f"{endian}I", fff_hdr, 20, 100)  # version
+            struct.pack_into(f"{endian}I", fff_hdr, 24, 64)   # index offset
+            struct.pack_into(f"{endian}I", fff_hdr, 28, 1)    # index count
 
             # 32-byte index entry (type=1 raw pixels)
             pixel_hdr_size = 32
@@ -62,12 +64,12 @@ def _make_flir_seq(path: Path, frames: int = 6, width: int = 32, height: int = 2
             data_offset = 64 + 32
             data_size = pixel_hdr_size + len(pixel_payload)
             idx_entry = bytearray(32)
-            struct.pack_into(">H", idx_entry, 0, 1)  # main_type = raw pixels
-            struct.pack_into(">H", idx_entry, 2, 1)  # sub_type
-            struct.pack_into(">I", idx_entry, 4, 100)
-            struct.pack_into(">I", idx_entry, 8, 1)
-            struct.pack_into(">I", idx_entry, 12, data_offset)
-            struct.pack_into(">I", idx_entry, 16, data_size)
+            struct.pack_into(f"{endian}H", idx_entry, 0, 1)  # main_type = raw pixels
+            struct.pack_into(f"{endian}H", idx_entry, 2, 1)  # sub_type
+            struct.pack_into(f"{endian}I", idx_entry, 4, 100)
+            struct.pack_into(f"{endian}I", idx_entry, 8, 1)
+            struct.pack_into(f"{endian}I", idx_entry, 12, data_offset)
+            struct.pack_into(f"{endian}I", idx_entry, 16, data_size)
 
             # 32-byte raw pixel record header
             pix_hdr = bytearray(pixel_hdr_size)
@@ -126,6 +128,28 @@ def test_flir_seq_auto_detect_and_streaming(tmp_path: Path):
         assert rebuilt.dtype == np.float32
         assert np.array_equal(rebuilt, expected.astype(np.float32))
         assert float(rebuilt.max()) == 42000.0
+    finally:
+        src.close()
+
+
+def test_flir_seq_little_endian_header_auto_detect(tmp_path: Path):
+    seq_path = tmp_path / "lwir_flir_le.seq"
+    expected = _make_flir_seq(seq_path, frames=4, width=32, height=24, endian="<")
+
+    meta = inspect_source(seq_path)
+    assert meta.source_type == "flir_seq"
+    assert meta.width == 32
+    assert meta.height == 24
+    assert meta.frame_count == 4
+    assert meta.bit_depth == 16
+    assert meta.needs_geometry is False
+
+    src = open_source(seq_path)
+    try:
+        chunks = list(src.iter_chunks(0, 4, chunk_size=4, color_mode="grayscale", normalize_01=False))
+        rebuilt = np.concatenate([c[1]["gray"] for c in chunks], axis=0)
+        assert rebuilt.dtype == np.float32
+        assert np.array_equal(rebuilt, expected.astype(np.float32))
     finally:
         src.close()
 

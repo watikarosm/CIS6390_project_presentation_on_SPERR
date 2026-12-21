@@ -420,9 +420,20 @@ class FlirSeqSource(FrameSource):
                 pos = next_pos
                 continue
 
-            idx_offset = struct.unpack_from(">I", hdr, 24)[0]
-            idx_count = struct.unpack_from(">I", hdr, 28)[0]
-            if idx_count == 0 or idx_count > 128 or pos + idx_offset + idx_count * 32 > file_size:
+            # FLIR FFF headers can be little-endian (most PC/CAMCTRL .seq files) or big-endian
+            endian = None
+            idx_offset = 0
+            idx_count = 0
+            for cand in ("<", ">"):
+                cand_off = struct.unpack_from(f"{cand}I", hdr, 24)[0]
+                cand_cnt = struct.unpack_from(f"{cand}I", hdr, 28)[0]
+                if 64 <= cand_off < file_size and 1 <= cand_cnt <= 128 and pos + cand_off + cand_cnt * 32 <= file_size:
+                    endian = cand
+                    idx_offset = cand_off
+                    idx_count = cand_cnt
+                    break
+
+            if endian is None:
                 next_pos = self._find_next_magic(pos + 4, file_size)
                 if next_pos is None:
                     break
@@ -435,17 +446,22 @@ class FlirSeqSource(FrameSource):
             found_pix = False
             for k in range(idx_count):
                 rec_off = k * 32
-                main_type = struct.unpack_from(">H", idx_bytes, rec_off)[0]
-                data_offset = struct.unpack_from(">I", idx_bytes, rec_off + 12)[0]
-                data_size = struct.unpack_from(">I", idx_bytes, rec_off + 16)[0]
+                main_type = struct.unpack_from(f"{endian}H", idx_bytes, rec_off)[0]
+                data_offset = struct.unpack_from(f"{endian}I", idx_bytes, rec_off + 12)[0]
+                data_size = struct.unpack_from(f"{endian}I", idx_bytes, rec_off + 16)[0]
+                if main_type == 0 or data_size == 0:
+                    continue
                 rec_end = pos + data_offset + data_size
-                if rec_end > max_end:
+                if rec_end <= file_size and rec_end > max_end:
                     max_end = rec_end
                 if main_type == 1 and data_size > 32 and pos + data_offset + 32 <= file_size:
                     self._fp.seek(pos + data_offset)
                     pix_hdr = self._fp.read(32)
                     width = struct.unpack_from("<H", pix_hdr, 2)[0]
                     height = struct.unpack_from("<H", pix_hdr, 4)[0]
+                    if width == 0 or height == 0 or width > 16384 or height > 16384:
+                        width = struct.unpack_from(">H", pix_hdr, 2)[0]
+                        height = struct.unpack_from(">H", pix_hdr, 4)[0]
                     pix_off = pos + data_offset + 32
                     if width > 0 and height > 0 and pix_off + width * height * 2 <= file_size:
                         self._frame_offsets.append((pix_off, width, height))
