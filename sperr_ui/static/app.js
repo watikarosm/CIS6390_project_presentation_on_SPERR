@@ -152,10 +152,58 @@
       renderSourceMeta(meta);
       updatePweHelper();
       updateSingleRoofline();
+      updateRecommendation();
     } catch (e) {
       alert(`Inspect failed: ${e.message}`);
     }
   }
+
+  async function updateRecommendation() {
+    const m = state.sourceMeta;
+    if (!m || m.needs_geometry) {
+      $("recommendCard").classList.add("hidden");
+      return;
+    }
+    try {
+      const rec = await api("/api/recommend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          path: m.path,
+          band_tag: $("bandTagSelect").value,
+          color_mode: $("colorModeSelect").value,
+          priority: $("recPrioritySelect").value,
+          raw_override: getRawOverride(),
+        }),
+      });
+      state.lastRecommendation = rec;
+      $("recommendCard").classList.remove("hidden");
+      const badgeText =
+        rec.source === "empirical"
+          ? `LEARNED (${rec.sample_count} ${rec.match_level})`
+          : "HEURISTIC";
+      $("recSourcePill").textContent = badgeText;
+      $("recSourcePill").className =
+        rec.source === "empirical" ? "pill pill-ok" : "pill pill-accent";
+      $("recSummaryText").textContent =
+        `${rec.sperr_mode.toUpperCase()}=${rec.sperr_value}, chunk=${rec.chunk_size} — ${rec.rationale}`;
+    } catch (_) {
+      $("recommendCard").classList.add("hidden");
+    }
+  }
+
+  $("recPrioritySelect").addEventListener("change", updateRecommendation);
+  $("bandTagSelect").addEventListener("change", updateRecommendation);
+  $("applyRecBtn").addEventListener("click", () => {
+    const rec = state.lastRecommendation;
+    if (!rec) return;
+    $("sperrModeSelect").value = rec.sperr_mode;
+    $("sperrValueInput").value = rec.sperr_value;
+    $("chunkSizeInput").value = rec.chunk_size;
+    $("normalize01Check").checked = !!rec.normalize_01;
+    updatePweHelper();
+    updateSingleRoofline();
+  });
 
   function renderSourceMeta(meta) {
     $("sourceMetaCard").classList.remove("hidden");
@@ -183,6 +231,25 @@
       $("sourceMetaGrid").innerHTML += `
         <span style="grid-column:1/-1;color:#fcd34d">Headerless .seq detected — enter Width/Height above and click Inspect again.</span>
       `;
+    }
+    const pf = meta.preflight;
+    if (pf && pf.frames_sampled > 0) {
+      const warns = (pf.warnings || [])
+        .map((w) => `<div class="warn-banner">${escapeHtml(w)}</div>`)
+        .join("");
+      $("preflightBox").innerHTML = `
+        <div class="helper-text">
+          Pre-flight (${pf.frames_sampled}f): <strong>${pf.effective_bit_depth}-bit active</strong> •
+          ${pf.is_integer_valued ? "discrete integers" : "continuous float"} •
+          noise σ ≈ ${fmtNum(pf.estimated_noise_std, 2)} •
+          Δframe ≈ ${fmtNum(pf.temporal_diff_mean, 2)}
+          ${pf.suggested_pwe_exact_int ? ` • exact-int PWE=${pf.suggested_pwe_exact_int}` : ""}
+        </div>
+        ${warns}
+      `;
+      $("preflightBox").classList.remove("hidden");
+    } else {
+      $("preflightBox").classList.add("hidden");
     }
   }
 

@@ -45,6 +45,63 @@ class RawSeqGeometry(BaseModel):
     fps: float = Field(30.0, gt=0)
 
 
+class PreflightReport(BaseModel):
+    frames_sampled: int = 0
+    has_nan_or_inf: bool = False
+    nan_inf_count: int = 0
+    flat_frame_count: int = 0
+    is_integer_valued: bool = True
+    effective_bit_depth: int = 8
+    signal_min: float = 0.0
+    signal_max: float = 0.0
+    signal_range: float = 0.0
+    estimated_noise_std: float = 0.0
+    temporal_diff_mean: float = 0.0
+    suggested_pwe_exact_int: float | None = None
+    suggested_pwe_balanced: float | None = None
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ConfigObservation(BaseModel):
+    recorded_at: str
+    origin: Literal["run", "sweep"]
+    run_id: str | None = None
+    source_type: str
+    band_tag: str
+    native_dtype: str
+    bit_depth: int
+    color_mode: str
+    resolution_tier: str
+    sperr_mode: Literal["pwe", "psnr", "bpp"]
+    sperr_value: float
+    relative_pwe: float | None = None
+    chunk_size: int
+    normalize_01: bool = False
+    compression_ratio: float
+    size_reduction_pct: float
+    psnr_db: float | None = None
+    maxae: float
+    pwe_passed: bool | None = None
+    throughput_mb_s: float | None = None
+    bottleneck: str | None = None
+
+
+class ConfigRecommendation(BaseModel):
+    source: Literal["empirical", "heuristic"]
+    match_level: Literal["exact", "relaxed", "heuristic"]
+    priority: Literal["max_accuracy", "balanced", "max_storage"]
+    sample_count: int = 0
+    sperr_mode: Literal["pwe", "psnr", "bpp"] = "pwe"
+    sperr_value: float = 0.01
+    chunk_size: int = 100
+    normalize_01: bool = False
+    expected_ratio: float | None = None
+    expected_reduction_pct: float | None = None
+    expected_psnr_db: float | None = None
+    expected_maxae: float | None = None
+    rationale: str = ""
+
+
 class SourceMetadata(BaseModel):
     path: str
     source_type: Literal["video", "image_sequence", "norpix_seq", "flir_seq", "raw_seq"]
@@ -60,6 +117,7 @@ class SourceMetadata(BaseModel):
     needs_geometry: bool = False
     detected_min: float | None = None
     detected_max: float | None = None
+    preflight: PreflightReport | None = None
     extra: dict[str, Any] = Field(default_factory=dict)
 
 

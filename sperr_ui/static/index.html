@@ -92,6 +92,20 @@
                 </select>
               </div>
               <div id="sourceMetaGrid" class="meta-grid"></div>
+              <div id="preflightBox" class="mt-xs hidden"></div>
+            </div>
+
+            <div id="recommendCard" class="meta-box hidden mt-sm">
+              <div class="meta-header">
+                <span id="recSourcePill" class="pill pill-neutral">RECOMMENDED</span>
+                <select id="recPrioritySelect" aria-label="Recommendation Priority">
+                  <option value="balanced">Balanced</option>
+                  <option value="max_accuracy">Max Accuracy</option>
+                  <option value="max_storage">Max Storage</option>
+                </select>
+              </div>
+              <p id="recSummaryText" class="helper-text"></p>
+              <button id="applyRecBtn" class="btn btn-secondary btn-sm mt-xs" type="button">Apply Recommended Config</button>
             </div>
           </div>
 

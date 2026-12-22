@@ -35,6 +35,7 @@ from sperr_ui.pipeline import (
     run_batch_pipeline,
     run_single_pipeline,
 )
+from sperr_ui.recommender import load_observations, recommend_config
 from sperr_ui.roofline import plan_roofline_concurrency, probe_hardware
 from sperr_ui.sources import IMAGE_EXTS, VIDEO_EXTS, inspect_source
 from sperr_ui.sperr_runner import anchor_normalize_to_uint8, probe_sperr3d_version
@@ -48,6 +49,14 @@ class SettingsUpdate(BaseModel):
 
 class InspectRequest(BaseModel):
     path: str
+    raw_override: RawSeqGeometry | None = None
+
+
+class RecommendRequest(BaseModel):
+    path: str
+    band_tag: str = "Visible"
+    color_mode: str = "grayscale"
+    priority: str = "balanced"
     raw_override: RawSeqGeometry | None = None
 
 
@@ -208,6 +217,30 @@ def create_app(repo_root: Path | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/recommend")
+    def api_recommend(body: RecommendRequest) -> dict[str, Any]:
+        s = _get_settings()
+        priority = body.priority if body.priority in ("max_accuracy", "balanced", "max_storage") else "balanced"
+        try:
+            meta = inspect_source(body.path, raw_override=body.raw_override)
+            rec = recommend_config(
+                s.runs_dir,
+                meta,
+                band_tag=body.band_tag,
+                color_mode=body.color_mode,
+                priority=priority,  # type: ignore[arg-type]
+            )
+            return rec.model_dump()
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/profiles")
+    def api_list_profiles() -> list[dict[str, Any]]:
+        s = _get_settings()
+        return [o.model_dump() for o in load_observations(s.runs_dir)]
 
     @app.get("/api/runs")
     def api_list_runs() -> list[dict[str, Any]]:

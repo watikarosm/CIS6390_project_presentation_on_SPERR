@@ -658,9 +658,18 @@ def open_source(path: str | Path, raw_override: RawSeqGeometry | None = None) ->
         return RawSeqSource(p, geometry=raw_override)
 
 
-def inspect_source(path: str | Path, raw_override: RawSeqGeometry | None = None) -> SourceMetadata:
+def inspect_source(
+    path: str | Path,
+    raw_override: RawSeqGeometry | None = None,
+    with_preflight: bool = True,
+) -> SourceMetadata:
+    from sperr_ui.preflight import run_preflight
+
     src = open_source(path, raw_override=raw_override)
     try:
-        return src.metadata
+        meta = src.metadata
+        if with_preflight and not meta.needs_geometry and meta.frame_count > 0:
+            meta = meta.model_copy(update={"preflight": run_preflight(src)})
+        return meta
     finally:
         src.close()

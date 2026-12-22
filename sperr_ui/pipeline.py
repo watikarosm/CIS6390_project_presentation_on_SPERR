@@ -27,6 +27,7 @@ from sperr_ui.models import (
     RunManifest,
     SweepConfig,
 )
+from sperr_ui.recommender import record_run_manifest, record_sweep_results
 from sperr_ui.roofline import (
     classify_stage_throughput,
     plan_roofline_concurrency,
@@ -373,6 +374,10 @@ def run_single_pipeline(
             "chunks": [c.model_dump() for c in chunk_metrics_list],
         }
         (run_dir / "metrics.json").write_text(json.dumps(metrics_payload, indent=2), encoding="utf-8")
+        try:
+            record_run_manifest(settings.runs_dir, manifest)
+        except Exception:
+            pass
 
         if config.auto_purge_raw:
             purge_run_raw_files(run_dir)
@@ -575,14 +580,26 @@ def run_accuracy_sweep(
     finally:
         shutil.rmtree(sweep_dir, ignore_errors=True)
 
-    _emit(progress_cb, {"stage": "completed", "progress": 1.0, "message": "Accuracy sweep complete."})
-    return {
+    sweep_payload = {
         "sweep_id": sweep_id,
         "band_tag": config.band_tag,
         "sperr_mode": config.sperr_mode,
         "source": meta.model_dump(),
         "results": results,
     }
+    try:
+        record_sweep_results(
+            settings.runs_dir,
+            sweep_payload,
+            color_mode=eff_color,
+            chunk_size=config.chunk_size,
+            normalize_01=config.normalize_01,
+        )
+    except Exception:
+        pass
+
+    _emit(progress_cb, {"stage": "completed", "progress": 1.0, "message": "Accuracy sweep complete."})
+    return sweep_payload
 
 
 def restore_archive(
