@@ -16,19 +16,19 @@
       </div>
     </div>
     <div class="status-cluster">
-      <span id="hwBadge" class="pill pill-neutral">Hardware: probing&hellip;</span>
-      <span id="sperrBadge" class="pill pill-neutral">sperr3d: &hellip;</span>
-      <span id="ffmpegBadge" class="pill pill-neutral">ffmpeg: &hellip;</span>
-      <button id="openSettingsBtn" class="btn btn-secondary btn-sm">Settings</button>
+      <span id="hwBadge" class="pill pill-neutral" data-tip="Shows your computer's detected CPU cores and available memory. Used to automatically balance speed without overloading your machine.">Hardware: probing&hellip;</span>
+      <span id="sperrBadge" class="pill pill-neutral" data-tip="Status of the SPERR 3D compression engine (sperr3d) that shrinks and restores video and sensor data.">sperr3d: &hellip;</span>
+      <span id="ffmpegBadge" class="pill pill-neutral" data-tip="Status of FFmpeg, the media tool used to read standard videos and create playable MP4 previews.">ffmpeg: &hellip;</span>
+      <button id="openSettingsBtn" class="btn btn-secondary btn-sm" data-tip="Configure where the sperr3d and ffmpeg programs live on your computer.">Settings</button>
     </div>
   </header>
 
   <nav class="tabs" role="tablist">
-    <button class="tab active" data-tab="compress">Compress &amp; Compare</button>
-    <button class="tab" data-tab="batch">Batch Pipeline (Roofline)</button>
-    <button class="tab" data-tab="sweep">Accuracy Sweep</button>
-    <button class="tab" data-tab="restore">Restore Archive</button>
-    <button class="tab" data-tab="history">Run History</button>
+    <button class="tab active" data-tab="compress" data-tip="Compress a single video, image folder, or sensor sequence, then visually compare the original and restored frames.">Compress &amp; Compare</button>
+    <button class="tab" data-tab="batch" data-tip="Queue multiple videos or sensor files and compress them in parallel while staying safely within your CPU and memory limits.">Batch Pipeline (Roofline)</button>
+    <button class="tab" data-tab="sweep" data-tip="Test several compression levels on a quick sample to find the smallest file size that still meets your quality needs.">Accuracy Sweep</button>
+    <button class="tab" data-tab="restore" data-tip="Unpack a previously saved SPERR archive back into a playable video, raw data, or image frames—without needing the original file.">Restore Archive</button>
+    <button class="tab" data-tab="history" data-tip="Browse past compression runs, filter by camera band, and reopen any previous run for inspection.">Run History</button>
   </nav>
 
   <main class="shell">
@@ -38,52 +38,52 @@
         <aside class="sidebar">
           <div class="card">
             <h2>1. Source Input</h2>
-            <label class="field-label" for="sourcePathInput">Local File or Image Folder Path</label>
+            <label class="field-label" for="sourcePathInput" data-tip="Full path to a video file, an infrared .seq file, or a folder of numbered image frames on this computer.">Local File or Image Folder Path</label>
             <div class="input-row">
-              <input id="sourcePathInput" type="text" placeholder="/path/to/video.mp4 or sensor.seq or frames_dir/" />
-              <button id="browseSourceBtn" class="btn btn-secondary btn-sm" type="button">Browse</button>
+              <input id="sourcePathInput" type="text" placeholder="/path/to/video.mp4 or sensor.seq or frames_dir/" data-tip="Type or paste a local file or folder path, or click Browse to pick one." />
+              <button id="browseSourceBtn" class="btn btn-secondary btn-sm" type="button" data-tip="Open a file browser to pick a video, .seq file, or folder of images from your computer.">Browse</button>
             </div>
             <div class="input-row mt-sm">
-              <button id="inspectBtn" class="btn btn-primary btn-sm" type="button">Inspect Source</button>
-              <label class="btn btn-secondary btn-sm file-btn">
+              <button id="inspectBtn" class="btn btn-primary btn-sm" type="button" data-tip="Read the file's dimensions, frame count, and data quality (pre-flight check) before compressing.">Inspect Source</button>
+              <label class="btn btn-secondary btn-sm file-btn" data-tip="Upload one or more files from your computer into the app's uploads folder.">
                 Upload File(s)
                 <input id="uploadInput" type="file" multiple hidden />
               </label>
             </div>
-            <div id="dropZone" class="drop-zone">Drop video, image sequence, or *.seq files here</div>
+            <div id="dropZone" class="drop-zone" data-tip="Drag and drop a video, .seq file, or multiple image frames here to upload and inspect them automatically.">Drop video, image sequence, or *.seq files here</div>
 
             <details id="rawGeomDetails" class="collapsible mt-sm">
-              <summary>Manual Raw .seq Geometry Override</summary>
+              <summary data-tip="Only needed for raw .seq files that do not have a readable header. Lets you manually tell the app how each frame is laid out.">Manual Raw .seq Geometry Override</summary>
               <div class="form-grid-2 mt-xs">
-                <label>Width <input id="rawWidth" type="number" min="1" placeholder="640" /></label>
-                <label>Height <input id="rawHeight" type="number" min="1" placeholder="512" /></label>
-                <label>Dtype
+                <label data-tip="Number of pixels across each frame (horizontal resolution).">Width <input id="rawWidth" type="number" min="1" placeholder="640" /></label>
+                <label data-tip="Number of pixels tall in each frame (vertical resolution).">Height <input id="rawHeight" type="number" min="1" placeholder="512" /></label>
+                <label data-tip="How each pixel value is stored: uint8 for standard 8-bit images, uint16 for 12/14/16-bit infrared sensors, or float32 for decimal measurements.">Dtype
                   <select id="rawDtype">
                     <option value="uint16">uint16 (12/14/16-bit)</option>
                     <option value="uint8">uint8 (8-bit)</option>
                     <option value="float32">float32 (32-bit)</option>
                   </select>
                 </label>
-                <label>Endianness
+                <label data-tip="Byte order used by the camera or computer that recorded the file. Most PCs and modern sensors use Little-endian.">Endianness
                   <select id="rawEndian">
                     <option value="little">Little-endian</option>
                     <option value="big">Big-endian</option>
                   </select>
                 </label>
-                <label>Active Bits <input id="rawBitDepth" type="number" min="1" max="32" placeholder="14" /></label>
-                <label>Header Offset (B) <input id="rawHeaderBytes" type="number" min="0" value="0" /></label>
-                <label>Frame Stride (B) <input id="rawStride" type="number" min="0" placeholder="auto" /></label>
-                <label>FPS <input id="rawFps" type="number" min="1" step="0.1" value="30" /></label>
+                <label data-tip="Actual precision of the sensor (for example, 14-bit camera readings stored inside a 16-bit container).">Active Bits <input id="rawBitDepth" type="number" min="1" max="32" placeholder="14" /></label>
+                <label data-tip="Number of bytes to skip at the very beginning of the file before the first frame starts.">Header Offset (B) <input id="rawHeaderBytes" type="number" min="0" value="0" /></label>
+                <label data-tip="Total bytes from the start of one frame to the next, including any extra timestamp or padding bytes. Leave blank to auto-calculate.">Frame Stride (B) <input id="rawStride" type="number" min="0" placeholder="auto" /></label>
+                <label data-tip="Playback speed in frames per second used when creating video previews.">FPS <input id="rawFps" type="number" min="1" step="0.1" value="30" /></label>
               </div>
-              <label class="checkbox-row mt-xs">
+              <label class="checkbox-row mt-xs" data-tip="Check this box to force the app to use the manual dimensions above instead of auto-detecting the file header.">
                 <input id="useRawOverride" type="checkbox" /> Apply manual raw .seq geometry
               </label>
             </details>
 
             <div id="sourceMetaCard" class="meta-box hidden mt-sm">
               <div class="meta-header">
-                <span id="metaTypePill" class="pill pill-accent">VIDEO</span>
-                <select id="bandTagSelect" aria-label="Spectral Band Tag">
+                <span id="metaTypePill" class="pill pill-accent" data-tip="Automatically detected file format (for example, standard video, image folder, NorPix .seq, or FLIR .seq).">VIDEO</span>
+                <select id="bandTagSelect" aria-label="Spectral Band Tag" data-tip="Label the camera wavelength band (Visible, SWIR, MWIR, LWIR, or Broadband). Helps organize history and improve config recommendations.">
                   <option value="Visible">Visible</option>
                   <option value="SWIR">SWIR</option>
                   <option value="MWIR">MWIR</option>
@@ -92,58 +92,58 @@
                 </select>
               </div>
               <div id="sourceMetaGrid" class="meta-grid"></div>
-              <div id="preflightBox" class="mt-xs hidden"></div>
+              <div id="preflightBox" class="mt-xs hidden" data-tip="Quick 5-frame health check showing active bit depth, estimated sensor noise, frame-to-frame motion, and any data warnings."></div>
             </div>
 
             <div id="recommendCard" class="meta-box hidden mt-sm">
               <div class="meta-header">
-                <span id="recSourcePill" class="pill pill-neutral">RECOMMENDED</span>
-                <select id="recPrioritySelect" aria-label="Recommendation Priority">
+                <span id="recSourcePill" class="pill pill-neutral" data-tip="Shows whether this suggestion comes from your past runs on similar files (LEARNED) or from the pre-flight signal check (HEURISTIC).">RECOMMENDED</span>
+                <select id="recPrioritySelect" aria-label="Recommendation Priority" data-tip="Choose your goal: Balanced (good savings with high quality), Max Accuracy (smallest error), or Max Storage (smallest file size).">
                   <option value="balanced">Balanced</option>
                   <option value="max_accuracy">Max Accuracy</option>
                   <option value="max_storage">Max Storage</option>
                 </select>
               </div>
               <p id="recSummaryText" class="helper-text"></p>
-              <button id="applyRecBtn" class="btn btn-secondary btn-sm mt-xs" type="button">Apply Recommended Config</button>
+              <button id="applyRecBtn" class="btn btn-secondary btn-sm mt-xs" type="button" data-tip="Copy the suggested compression mode, target value, and chunk size into the form below.">Apply Recommended Config</button>
             </div>
           </div>
 
           <div class="card">
             <h2>2. SPERR &amp; Slicing</h2>
             <div class="form-grid-2">
-              <label>SPERR Mode
+              <label data-tip="How you control compression quality: PWE caps the worst single-pixel error, PSNR targets overall image clarity in dB, and BPP sets an exact storage budget per pixel.">SPERR Mode
                 <select id="sperrModeSelect">
                   <option value="pwe">PWE (Max Point-Wise Error)</option>
                   <option value="psnr">PSNR (Target dB)</option>
                   <option value="bpp">BPP (Bits Per Pixel)</option>
                 </select>
               </label>
-              <label>Target Value
+              <label data-tip="The number for your chosen mode. For PWE, smaller means higher accuracy and larger files. For PSNR or BPP, larger means higher quality.">Target Value
                 <input id="sperrValueInput" type="number" step="any" value="0.01" />
               </label>
-              <label>Color Mode
+              <label data-tip="Grayscale treats each frame as a single intensity channel (best for thermal/IR sensors). RGB compresses Red, Green, and Blue separately for color videos.">Color Mode
                 <select id="colorModeSelect">
                   <option value="grayscale">Grayscale / Single-Band</option>
                   <option value="rgb">RGB (Per-Channel 3D)</option>
                 </select>
               </label>
-              <label>Chunk Size (frames)
+              <label data-tip="How many frames are grouped together and compressed at once. Larger chunks can compress slightly better over time, while smaller chunks use less memory.">Chunk Size (frames)
                 <input id="chunkSizeInput" type="number" min="1" value="100" />
               </label>
-              <label>Start Frame
+              <label data-tip="First frame to include (starting at 0). Handy if you only want to test a short clip of a long recording.">Start Frame
                 <input id="startFrameInput" type="number" min="0" value="0" />
               </label>
-              <label>End Frame (blank=all)
+              <label data-tip="Stop before this frame number. Leave blank to compress all the way to the end of the file.">End Frame (blank=all)
                 <input id="endFrameInput" type="number" min="1" placeholder="all" />
               </label>
-              <label>Decompress Scope
+              <label data-tip="Choose whether to immediately decompress all chunks for full inspection, or only the first chunk to finish faster while still compressing the whole file.">Decompress Scope
                 <select id="decompScopeSelect">
                   <option value="all">All Chunks</option>
                   <option value="first">First Chunk Only (Fast)</option>
                 </select>
               </label>
-              <label>Encode Preview MP4
+              <label data-tip="Also create standard MP4 videos for easy playback in the browser. Turn off to save time when you only need raw scientific accuracy numbers.">Encode Preview MP4
                 <select id="buildMp4Select">
                   <option value="true">Yes (FFmpeg)</option>
                   <option value="false">No (RAW metrics only)</option>
@@ -151,32 +151,32 @@
               </label>
             </div>
             <p id="pweHelperText" class="helper-text mt-xs">Tip: PWE is in native sensor units unless [0, 1] normalization is enabled.</p>
-            <label class="checkbox-row mt-xs">
+            <label class="checkbox-row mt-xs" data-tip="Rescales pixel values to a 0-to-1 range before compressing. Leave unchecked if you want PWE error limits in the camera's original counts.">
               <input id="normalize01Check" type="checkbox" /> Normalize native sensor values to [0, 1] before SPERR
             </label>
-            <label class="checkbox-row mt-xs">
+            <label class="checkbox-row mt-xs" data-tip="Automatically deletes large temporary raw working files after measuring accuracy, keeping only the small compressed archive on disk.">
               <input id="autoPurgeCheck" type="checkbox" /> Auto-purge temporary .raw files after compression &amp; metrics
             </label>
           </div>
 
           <div class="card">
             <h2>3. Roofline Concurrency Plan</h2>
-            <div id="rooflineBox" class="roofline-box">
+            <div id="rooflineBox" class="roofline-box" data-tip="Automatically estimates how many CPU threads and how much memory this job will use so your computer stays fast and stable.">
               <div class="roofline-row">
                 <span id="rooflineSummary">Auto: calculating&hellip;</span>
-                <span id="rooflineBottleneck" class="pill pill-neutral">&mdash;</span>
+                <span id="rooflineBottleneck" class="pill pill-neutral" data-tip="Predicted performance limit: compute-bound (CPU speed), memory-capacity-bound (RAM size), or io-bandwidth-bound (disk speed).">&mdash;</span>
               </div>
               <div id="rooflineRamText" class="helper-text"></div>
               <div id="rooflineWarning" class="warn-banner hidden"></div>
             </div>
             <details class="collapsible mt-xs">
-              <summary>Manual Thread Override</summary>
+              <summary data-tip="Optional power-user controls to manually set CPU thread and worker counts instead of using the automatic Roofline plan.">Manual Thread Override</summary>
               <div class="form-grid-2 mt-xs">
-                <label>OMP Threads <input id="manualOmpInput" type="number" min="1" placeholder="auto" /></label>
-                <label>Workers <input id="manualWorkersInput" type="number" min="1" placeholder="auto" /></label>
+                <label data-tip="Number of CPU threads used inside each SPERR compression call. Leave blank for automatic sizing.">OMP Threads <input id="manualOmpInput" type="number" min="1" placeholder="auto" /></label>
+                <label data-tip="Number of parallel worker processes. Leave blank for automatic sizing.">Workers <input id="manualWorkersInput" type="number" min="1" placeholder="auto" /></label>
               </div>
             </details>
-            <button id="runPipelineBtn" class="btn btn-primary btn-block mt-sm" type="button">
+            <button id="runPipelineBtn" class="btn btn-primary btn-block mt-sm" type="button" data-tip="Start compressing the selected source with SPERR, measure reconstruction accuracy, and load the results into the viewer.">
               Run SPERR Compression &amp; Verification
             </button>
           </div>
@@ -199,24 +199,24 @@
           <!-- KPI Cards -->
           <div id="kpiRow" class="kpi-grid hidden">
             <div class="kpi-card">
-              <span class="kpi-label">Compression Ratio</span>
+              <span class="kpi-label" data-tip="How many times smaller the compressed data is compared to the uncompressed raw data. Higher means more storage saved (for example, 10:1 means 10x smaller).">Compression Ratio</span>
               <strong id="kpiRatio" class="kpi-value">&mdash;</strong>
               <span id="kpiSizes" class="kpi-sub"></span>
             </div>
             <div class="kpi-card">
-              <span class="kpi-label">Storage Size Reduction</span>
+              <span class="kpi-label" data-tip="Percentage of raw storage space eliminated by compression. Closer to 100% means a much smaller archive.">Storage Size Reduction</span>
               <strong id="kpiReduction" class="kpi-value">&mdash;</strong>
               <span id="kpiVsSource" class="kpi-sub"></span>
             </div>
             <div class="kpi-card">
-              <span class="kpi-label">SPERR RAW PSNR</span>
+              <span class="kpi-label" data-tip="Peak Signal-to-Noise Ratio in decibels (dB). Measures overall visual and numerical closeness to the original—higher is better (above 50–60 dB is very high fidelity).">SPERR RAW PSNR</span>
               <strong id="kpiPsnr" class="kpi-value">&mdash;</strong>
               <span id="kpiRmse" class="kpi-sub"></span>
             </div>
             <div class="kpi-card">
-              <span class="kpi-label">Max Absolute Error</span>
+              <span class="kpi-label" data-tip="The single largest pixel difference found anywhere between the original and decompressed frames. Guarantees your worst-case error.">Max Absolute Error</span>
               <strong id="kpiMaxAe" class="kpi-value">&mdash;</strong>
-              <span id="kpiPweBadge" class="pill pill-neutral mt-xs">PWE</span>
+              <span id="kpiPweBadge" class="pill pill-neutral mt-xs" data-tip="Shows whether every single pixel stayed within your requested Point-Wise Error (PWE) limit.">PWE</span>
             </div>
           </div>
 
@@ -225,18 +225,18 @@
             <div class="row-between wrap-gap">
               <h2>Interactive Before / After Inspector</h2>
               <div class="btn-group" id="viewModeGroup">
-                <button class="btn btn-sm active" data-view="split">Split Slider</button>
-                <button class="btn btn-sm" data-view="side">Side-by-Side</button>
-                <button class="btn btn-sm" data-view="heatmap">Error Heatmap</button>
-                <button class="btn btn-sm" data-view="mp4">MP4 Playback</button>
+                <button class="btn btn-sm active" data-view="split" data-tip="Overlay the original and compressed frames with a draggable divider to spot subtle differences.">Split Slider</button>
+                <button class="btn btn-sm" data-view="side" data-tip="Display the original frame on the left and the SPERR-restored frame on the right.">Side-by-Side</button>
+                <button class="btn btn-sm" data-view="heatmap" data-tip="Highlight where compression changed pixel values—brighter areas mean larger differences.">Error Heatmap</button>
+                <button class="btn btn-sm" data-view="mp4" data-tip="Play the original and reconstructed MP4 videos side by side for motion inspection.">MP4 Playback</button>
               </div>
             </div>
 
             <div class="viewer-controls mt-sm">
-              <button id="playPauseBtn" class="btn btn-secondary btn-sm" type="button">Play</button>
-              <input id="frameSlider" type="range" min="0" max="0" value="0" />
+              <button id="playPauseBtn" class="btn btn-secondary btn-sm" type="button" data-tip="Play or pause frame-by-frame playback in the inspector.">Play</button>
+              <input id="frameSlider" type="range" min="0" max="0" value="0" data-tip="Drag to scrub to any frame in the sequence." />
               <span id="frameCounter" class="mono">Frame 0 / 0</span>
-              <label class="inline-ctrl">Stretch
+              <label class="inline-ctrl" data-tip="Adjusts display brightness and contrast without altering the underlying data. Percentile (2%-98%) helps make thermal/IR details pop.">Stretch
                 <select id="stretchSelect">
                   <option value="minmax">Min-Max</option>
                   <option value="p2_98">2%&ndash;98% Percentile</option>
@@ -244,10 +244,10 @@
                 </select>
               </label>
               <span id="manualWindowGroup" class="inline-ctrl hidden">
-                <input id="vminInput" type="number" step="any" placeholder="min" class="input-tiny" />
-                <input id="vmaxInput" type="number" step="any" placeholder="max" class="input-tiny" />
+                <input id="vminInput" type="number" step="any" placeholder="min" class="input-tiny" data-tip="Lower brightness cutoff for manual display contrast." />
+                <input id="vmaxInput" type="number" step="any" placeholder="max" class="input-tiny" data-tip="Upper brightness cutoff for manual display contrast." />
               </span>
-              <label class="inline-ctrl">Colormap
+              <label class="inline-ctrl" data-tip="Applies a color palette for easier viewing of single-band infrared or heat data. Does not change the compressed data.">Colormap
                 <select id="colormapSelect">
                   <option value="gray">Grayscale</option>
                   <option value="inferno">Inferno (Thermal)</option>
@@ -259,7 +259,7 @@
 
             <div id="purgedBanner" class="warn-banner hidden mt-sm">
               Temporary <code>.raw</code> files have been purged to save disk space. Switch to <strong>MP4 Playback</strong> or rehydrate from the compressed <code>.stream</code> archive.
-              <button id="rehydrateBtn" class="btn btn-primary btn-sm ml-sm" type="button">Rehydrate from .stream</button>
+              <button id="rehydrateBtn" class="btn btn-primary btn-sm ml-sm" type="button" data-tip="Decompress the saved .stream archive back into temporary raw frames so you can inspect pixels again.">Rehydrate from .stream</button>
             </div>
 
             <div id="canvasStage" class="canvas-stage mt-sm">
@@ -300,9 +300,9 @@
             </div>
 
             <div class="row-between mt-sm wrap-gap">
-              <div id="pixelReadout" class="mono pixel-readout">Hover over canvas for exact float32 pixel readout (orig / recon / |err|)</div>
+              <div id="pixelReadout" class="mono pixel-readout" data-tip="Move your mouse over the image above to see the exact original value, compressed value, and difference at that pixel.">Hover over canvas for exact float32 pixel readout (orig / recon / |err|)</div>
               <div class="btn-group">
-                <button id="purgeRawBtn" class="btn btn-secondary btn-sm hidden" type="button">Purge Temp .raw</button>
+                <button id="purgeRawBtn" class="btn btn-secondary btn-sm hidden" type="button" data-tip="Delete the large temporary .raw files for this run to free up disk space while keeping the small compressed archive.">Purge Temp .raw</button>
               </div>
             </div>
           </div>
@@ -312,26 +312,26 @@
             <div class="row-between wrap-gap">
               <h2>Storage &amp; Accuracy Report</h2>
               <div class="btn-group">
-                <a id="expArchiveBtn" class="btn btn-primary btn-sm" href="#">Download .stream Archive (.zip)</a>
-                <a id="expMp4Btn" class="btn btn-secondary btn-sm" href="#">MP4</a>
-                <a id="expTiffBtn" class="btn btn-secondary btn-sm" href="#">TIFF Seq</a>
-                <a id="expCsvBtn" class="btn btn-secondary btn-sm" href="#">CSV</a>
-                <a id="expJsonBtn" class="btn btn-secondary btn-sm" href="#">JSON</a>
+                <a id="expArchiveBtn" class="btn btn-primary btn-sm" href="#" data-tip="Download a portable .zip containing the compressed .stream chunks and manifest for long-term storage or sharing.">Download .stream Archive (.zip)</a>
+                <a id="expMp4Btn" class="btn btn-secondary btn-sm" href="#" data-tip="Download the reconstructed preview as a standard playable MP4 video.">MP4</a>
+                <a id="expTiffBtn" class="btn btn-secondary btn-sm" href="#" data-tip="Download all restored frames as full-precision TIFF images (preserves 12/14/16-bit sensor values).">TIFF Seq</a>
+                <a id="expCsvBtn" class="btn btn-secondary btn-sm" href="#" data-tip="Download the storage and accuracy table as a spreadsheet-ready CSV file.">CSV</a>
+                <a id="expJsonBtn" class="btn btn-secondary btn-sm" href="#" data-tip="Download the complete run configuration and metrics in machine-readable JSON format.">JSON</a>
               </div>
             </div>
             <div class="table-wrap mt-sm">
               <table class="data-table">
                 <thead>
                   <tr>
-                    <th>Layer</th>
-                    <th>Original / RAW Size</th>
-                    <th>Compressed / Recon Size</th>
-                    <th>Ratio</th>
-                    <th>Size Reduction</th>
-                    <th>MAE</th>
-                    <th>RMSE</th>
-                    <th>MaxAE</th>
-                    <th>PSNR</th>
+                    <th data-tip="Compares SPERR-only raw scientific accuracy separately from end-to-end MP4 video playback accuracy.">Layer</th>
+                    <th data-tip="Uncompressed size before compression.">Original / RAW Size</th>
+                    <th data-tip="Size after SPERR compression (or MP4 encoding).">Compressed / Recon Size</th>
+                    <th data-tip="Original size divided by compressed size. Higher means more savings.">Ratio</th>
+                    <th data-tip="Percentage of storage space saved.">Size Reduction</th>
+                    <th data-tip="Mean Absolute Error: the average pixel difference across all frames. Closer to 0 is better.">MAE</th>
+                    <th data-tip="Root Mean Square Error: average error that penalizes larger spikes more heavily. Closer to 0 is better.">RMSE</th>
+                    <th data-tip="Maximum Absolute Error: the single largest pixel error anywhere in the data.">MaxAE</th>
+                    <th data-tip="Peak Signal-to-Noise Ratio in dB: overall image fidelity score. Higher is better.">PSNR</th>
                   </tr>
                 </thead>
                 <tbody id="metricsSummaryBody"></tbody>
@@ -339,7 +339,7 @@
             </div>
 
             <details class="collapsible mt-sm">
-              <summary>Per-Chunk Metrics &amp; Command Log</summary>
+              <summary data-tip="Expand to view accuracy numbers for each individual frame chunk and the exact command-line calls executed.">Per-Chunk Metrics &amp; Command Log</summary>
               <div class="table-wrap mt-xs">
                 <table class="data-table">
                   <thead>
@@ -375,30 +375,30 @@
             <p class="helper-text">Queue multiple videos, image folders, or SWIR/MWIR/LWIR/broadband *.seq files. Workers and <code>OMP_NUM_THREADS</code> are sized automatically via the Roofline model.</p>
           </div>
           <div class="btn-group">
-            <button id="batchAddCurrentBtn" class="btn btn-secondary btn-sm" type="button">+ Add Current Source</button>
-            <button id="batchBrowseAddBtn" class="btn btn-secondary btn-sm" type="button">+ Browse &amp; Add</button>
-            <button id="batchClearBtn" class="btn btn-secondary btn-sm" type="button">Clear Queue</button>
+            <button id="batchAddCurrentBtn" class="btn btn-secondary btn-sm" type="button" data-tip="Add the file currently selected in the Compress &amp; Compare tab to the batch queue.">+ Add Current Source</button>
+            <button id="batchBrowseAddBtn" class="btn btn-secondary btn-sm" type="button" data-tip="Browse your computer to add another video, .seq file, or image folder to the queue.">+ Browse &amp; Add</button>
+            <button id="batchClearBtn" class="btn btn-secondary btn-sm" type="button" data-tip="Remove all queued files from the batch list.">Clear Queue</button>
           </div>
         </div>
 
         <div class="form-grid-4 mt-sm">
-          <label>SPERR Mode
+          <label data-tip="Compression quality mode applied to every file in this batch (PWE, PSNR, or BPP).">SPERR Mode
             <select id="batchSperrMode">
               <option value="pwe">PWE</option>
               <option value="psnr">PSNR</option>
               <option value="bpp">BPP</option>
             </select>
           </label>
-          <label>Target Value <input id="batchSperrValue" type="number" step="any" value="0.01" /></label>
-          <label>Chunk Size <input id="batchChunkSize" type="number" min="1" value="100" /></label>
-          <label>Max I/O Workers <input id="batchMaxIo" type="number" min="1" value="4" /></label>
-          <label>Manual Workers (blank=Auto) <input id="batchManualWorkers" type="number" min="1" placeholder="auto" /></label>
-          <label>Manual OMP Threads <input id="batchManualOmp" type="number" min="1" placeholder="auto" /></label>
-          <label class="checkbox-row"><input id="batchBuildMp4" type="checkbox" checked /> Build Preview MP4s</label>
-          <label class="checkbox-row"><input id="batchAutoPurge" type="checkbox" /> Auto-purge temp .raw</label>
+          <label data-tip="Target error, PSNR, or bit-rate number applied to all queued files.">Target Value <input id="batchSperrValue" type="number" step="any" value="0.01" /></label>
+          <label data-tip="Number of frames processed per chunk for each file in the batch.">Chunk Size <input id="batchChunkSize" type="number" min="1" value="100" /></label>
+          <label data-tip="Upper limit on how many files read/write disk at the same time so storage doesn't become a bottleneck.">Max I/O Workers <input id="batchMaxIo" type="number" min="1" value="4" /></label>
+          <label data-tip="Override how many files compress simultaneously. Leave blank to let the Roofline planner decide automatically.">Manual Workers (blank=Auto) <input id="batchManualWorkers" type="number" min="1" placeholder="auto" /></label>
+          <label data-tip="Override how many CPU threads each worker gives to SPERR. Leave blank for automatic sizing.">Manual OMP Threads <input id="batchManualOmp" type="number" min="1" placeholder="auto" /></label>
+          <label class="checkbox-row" data-tip="Create playable MP4 comparison videos for each item in the batch. Uncheck for faster bulk archiving."><input id="batchBuildMp4" type="checkbox" checked /> Build Preview MP4s</label>
+          <label class="checkbox-row" data-tip="Delete large temporary .raw files after each job completes so batch runs save disk space immediately."><input id="batchAutoPurge" type="checkbox" /> Auto-purge temp .raw</label>
         </div>
 
-        <div id="batchRooflineBanner" class="roofline-box mt-sm">
+        <div id="batchRooflineBanner" class="roofline-box mt-sm" data-tip="Live parallel execution plan showing how many workers and CPU threads will run together without exceeding safe RAM limits.">
           <div class="roofline-row">
             <span id="batchRooflineText">Add files to compute Roofline multiprocessing plan.</span>
             <span id="batchBottleneckPill" class="pill pill-neutral">&mdash;</span>
@@ -420,7 +420,7 @@
           </table>
         </div>
 
-        <button id="runBatchBtn" class="btn btn-primary mt-sm" type="button">Run Roofline Batch Pipeline</button>
+        <button id="runBatchBtn" class="btn btn-primary mt-sm" type="button" data-tip="Compress all queued files in parallel using the Roofline plan shown above.">Run Roofline Batch Pipeline</button>
 
         <div id="batchProgressBox" class="mt-sm hidden">
           <div class="row-between">
@@ -442,10 +442,10 @@
                   <th>Source</th>
                   <th>Band</th>
                   <th>Status</th>
-                  <th>Compression Ratio</th>
-                  <th>Size Reduction</th>
-                  <th>MaxAE</th>
-                  <th>PSNR</th>
+                  <th data-tip="How many times smaller the compressed stream is compared to uncompressed raw data.">Compression Ratio</th>
+                  <th data-tip="Percentage of raw storage saved.">Size Reduction</th>
+                  <th data-tip="Worst single-pixel error across the file.">MaxAE</th>
+                  <th data-tip="Overall signal fidelity in decibels (higher is better).">PSNR</th>
                   <th>Inspect</th>
                 </tr>
               </thead>
@@ -462,18 +462,18 @@
         <h2>Accuracy vs. Storage Sweep</h2>
         <p class="helper-text">Test multiple SPERR targets on one preview chunk to find the highest storage reduction that still meets your accuracy tolerance.</p>
         <div class="form-grid-4 mt-sm">
-          <label>Source Path <input id="sweepPathInput" type="text" placeholder="Uses current source if blank" /></label>
-          <label>SPERR Mode
+          <label data-tip="File to benchmark. Leave blank to reuse the source already loaded in the Compress &amp; Compare tab.">Source Path <input id="sweepPathInput" type="text" placeholder="Uses current source if blank" /></label>
+          <label data-tip="Which quality setting to vary across the test points (PWE, PSNR, or BPP).">SPERR Mode
             <select id="sweepModeSelect">
               <option value="pwe">PWE</option>
               <option value="psnr">PSNR</option>
               <option value="bpp">BPP</option>
             </select>
           </label>
-          <label>Targets (comma-separated) <input id="sweepTargetsInput" type="text" value="1.0, 0.1, 0.01, 0.001" /></label>
-          <label>Sample Frames <input id="sweepChunkInput" type="number" min="1" value="50" /></label>
+          <label data-tip="Comma-separated list of values to compare side by side (for example, 50, 10, 2, 0.4 for infrared sensor counts).">Targets (comma-separated) <input id="sweepTargetsInput" type="text" value="1.0, 0.1, 0.01, 0.001" /></label>
+          <label data-tip="Number of frames sampled from the start of the file to run the quick comparison.">Sample Frames <input id="sweepChunkInput" type="number" min="1" value="50" /></label>
         </div>
-        <button id="runSweepBtn" class="btn btn-primary mt-sm" type="button">Run Accuracy Sweep</button>
+        <button id="runSweepBtn" class="btn btn-primary mt-sm" type="button" data-tip="Run compression at each target value, plot the size-vs-quality curve, and log results so the recommender learns from them.">Run Accuracy Sweep</button>
 
         <div id="sweepStatus" class="helper-text mt-xs"></div>
         <div id="sweepChartWrap" class="svg-chart-wrap mt-sm hidden"></div>
@@ -484,13 +484,13 @@
                 <th>Target</th>
                 <th>RAW Size</th>
                 <th>Stream Size</th>
-                <th>Compression Ratio</th>
-                <th>Size Reduction</th>
-                <th>MAE</th>
-                <th>RMSE</th>
-                <th>MaxAE</th>
-                <th>PSNR</th>
-                <th>PWE</th>
+                <th data-tip="Original raw size divided by compressed stream size. Higher means smaller files.">Compression Ratio</th>
+                <th data-tip="Percentage of raw storage saved.">Size Reduction</th>
+                <th data-tip="Mean Absolute Error across sampled frames.">MAE</th>
+                <th data-tip="Root Mean Square Error across sampled frames.">RMSE</th>
+                <th data-tip="Worst single-pixel error observed.">MaxAE</th>
+                <th data-tip="Overall image fidelity in decibels (higher is better).">PSNR</th>
+                <th data-tip="Indicates whether all pixels stayed within the PWE error bound.">PWE</th>
                 <th>Action</th>
               </tr>
             </thead>
@@ -506,13 +506,13 @@
         <h2>Restore / Decompress SPERR Archive</h2>
         <p class="helper-text">Decompress any saved <code>manifest.json</code> + <code>.stream</code> archive back to full-precision <code>float32 .raw</code>, 16-bit TIFF sequence, PNG sequence, or MP4 without needing the original source file.</p>
         <div class="form-grid-3 mt-sm">
-          <label>Archive Run or Manifest Path
+          <label data-tip="Path to a saved run folder or its manifest.json file from a previous SPERR compression run.">Archive Run or Manifest Path
             <div class="input-row">
-              <input id="restoreManifestInput" type="text" placeholder="/path/to/runs/<run_id>/manifest.json" />
-              <button id="browseRestoreBtn" class="btn btn-secondary btn-sm" type="button">Browse</button>
+              <input id="restoreManifestInput" type="text" placeholder="/path/to/runs/&lt;run_id&gt;/manifest.json" />
+              <button id="browseRestoreBtn" class="btn btn-secondary btn-sm" type="button" data-tip="Browse local folders to locate a saved SPERR run or manifest.json.">Browse</button>
             </div>
           </label>
-          <label>Output Format
+          <label data-tip="Choose how you want to use the decompressed data: MP4 for watching, float32 RAW for code/ML, or TIFF/PNG for frame-by-frame image tools.">Output Format
             <select id="restoreFormatSelect">
               <option value="mp4">MP4 Video (Anchored)</option>
               <option value="raw">Full-Precision float32 RAW (.raw)</option>
@@ -520,11 +520,11 @@
               <option value="png">PNG Image Sequence (.zip)</option>
             </select>
           </label>
-          <label>FPS Override (optional)
+          <label data-tip="Optional custom frame rate for MP4 video export. Leave blank to use the original frame rate recorded in the archive.">FPS Override (optional)
             <input id="restoreFpsInput" type="number" step="0.1" min="1" placeholder="from manifest" />
           </label>
         </div>
-        <button id="runRestoreBtn" class="btn btn-primary mt-sm" type="button">Decompress &amp; Restore Archive</button>
+        <button id="runRestoreBtn" class="btn btn-primary mt-sm" type="button" data-tip="Decompress the archived .stream chunks and export them into the output format you selected.">Decompress &amp; Restore Archive</button>
         <div id="restoreResultBox" class="meta-box hidden mt-sm"></div>
       </div>
     </section>
@@ -535,7 +535,7 @@
         <div class="row-between wrap-gap">
           <h2>Run History</h2>
           <div class="btn-group">
-            <select id="historyBandFilter" aria-label="Filter by Band">
+            <select id="historyBandFilter" aria-label="Filter by Band" data-tip="Show only runs tagged with a specific camera wavelength band.">
               <option value="">All Bands</option>
               <option value="SWIR">SWIR</option>
               <option value="MWIR">MWIR</option>
@@ -543,7 +543,7 @@
               <option value="Broadband">Broadband</option>
               <option value="Visible">Visible</option>
             </select>
-            <button id="refreshHistoryBtn" class="btn btn-secondary btn-sm" type="button">Refresh</button>
+            <button id="refreshHistoryBtn" class="btn btn-secondary btn-sm" type="button" data-tip="Reload the list of saved compression runs from disk.">Refresh</button>
           </div>
         </div>
         <div class="table-wrap mt-sm">
@@ -555,10 +555,10 @@
                 <th>Source</th>
                 <th>Dims</th>
                 <th>SPERR</th>
-                <th>Ratio</th>
-                <th>Reduction</th>
-                <th>PSNR</th>
-                <th>MaxAE</th>
+                <th data-tip="How many times smaller the compressed archive is compared to raw data.">Ratio</th>
+                <th data-tip="Percentage of raw storage saved.">Reduction</th>
+                <th data-tip="Overall fidelity in decibels (higher is better).">PSNR</th>
+                <th data-tip="Largest single-pixel error recorded in this run.">MaxAE</th>
                 <th>Action</th>
               </tr>
             </thead>
@@ -577,10 +577,10 @@
         <button id="closeBrowseBtn" class="btn btn-secondary btn-sm" type="button">Close</button>
       </div>
       <div class="input-row mt-xs">
-        <button id="browseUpBtn" class="btn btn-secondary btn-sm" type="button">&uarr; Up</button>
-        <input id="browseCurrentInput" type="text" />
-        <button id="browseGoBtn" class="btn btn-secondary btn-sm" type="button">Go</button>
-        <button id="browseSelectDirBtn" class="btn btn-primary btn-sm" type="button">Select Folder</button>
+        <button id="browseUpBtn" class="btn btn-secondary btn-sm" type="button" data-tip="Move up to the parent folder.">&uarr; Up</button>
+        <input id="browseCurrentInput" type="text" data-tip="Current folder path. You can edit this and click Go to jump directly." />
+        <button id="browseGoBtn" class="btn btn-secondary btn-sm" type="button" data-tip="Open the folder typed in the path box.">Go</button>
+        <button id="browseSelectDirBtn" class="btn btn-primary btn-sm" type="button" data-tip="Use the currently open folder (ideal for image sequences or archive run folders).">Select Folder</button>
       </div>
       <div id="browseList" class="browse-list mt-sm"></div>
     </div>
@@ -593,14 +593,14 @@
         <h3>Binary &amp; Tool Settings</h3>
         <button id="closeSettingsBtn" class="btn btn-secondary btn-sm" type="button">Close</button>
       </div>
-      <label class="field-label mt-sm">sperr3d Executable Path
+      <label class="field-label mt-sm" data-tip="Full file path to the compiled sperr3d binary used for 3D compression and decompression.">sperr3d Executable Path
         <input id="settingsSperrInput" type="text" placeholder="/path/to/sperr3d" />
       </label>
-      <label class="field-label mt-sm">ffmpeg Executable Path
+      <label class="field-label mt-sm" data-tip="Full file path to the ffmpeg binary used to decode videos and encode MP4 previews.">ffmpeg Executable Path
         <input id="settingsFfmpegInput" type="text" placeholder="/usr/bin/ffmpeg" />
       </label>
       <div class="row-end mt-sm">
-        <button id="saveSettingsBtn" class="btn btn-primary btn-sm" type="button">Save Settings</button>
+        <button id="saveSettingsBtn" class="btn btn-primary btn-sm" type="button" data-tip="Save these tool paths and re-check system status.">Save Settings</button>
       </div>
     </div>
   </div>

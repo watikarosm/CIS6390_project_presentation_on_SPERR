@@ -149,3 +149,13 @@ def test_frontend_escapes_dynamic_html_fields():
     assert "escapeHtml(item.source_path)" in js
     assert "escapeHtml(e.name)" in js
     assert "escapeHtml(res.output_path)" in js
+
+
+def test_frontend_has_mouseover_tooltips():
+    repo_root = Path(__file__).resolve().parents[1]
+    html = (repo_root / "sperr_ui" / "static" / "index.html").read_text(encoding="utf-8")
+    js = (repo_root / "sperr_ui" / "static" / "app.js").read_text(encoding="utf-8")
+    css = (repo_root / "sperr_ui" / "static" / "styles.css").read_text(encoding="utf-8")
+    assert html.count("data-tip=") >= 45
+    assert "function initTooltips(" in js
+    assert ".ui-tooltip" in css

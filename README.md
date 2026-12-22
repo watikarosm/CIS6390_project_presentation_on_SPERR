@@ -9,6 +9,7 @@ python3 run_ui.py --port 8000       # Open http://127.0.0.1:8000 in your browser
 ```
 
 For detailed documentation, see:
+- **[Quick Start Guide](docs/QUICKSTART.md)** — complete step-by-step setup from cloning and building `sperr3d` to running tests, launching the UI, and troubleshooting.
 - **[Architecture & Software Flowchart](docs/ARCHITECTURE.md)** — end-to-end system flowchart, Roofline multiprocessing design, and module breakdown.
 - **[Compression, Decompression & Algorithm Guide](docs/COMPRESSION_AND_ALGORITHM.md)** — step-by-step SPERR pipeline (3D CDF 9/7 DWT, 3D SPECK, Outlier Coding) and where lossy vs. lossless operations are applied.
 

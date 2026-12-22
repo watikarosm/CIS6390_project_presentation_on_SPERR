@@ -1126,6 +1126,98 @@
   $("browseGoBtn").addEventListener("click", () => loadBrowseDir($("browseCurrentInput").value.trim()));
   $("browseSelectDirBtn").addEventListener("click", () => applyBrowseSelection(state.browseCurrent));
 
+  // ---------- Interactive Mouseover / Focus Tooltips ----------
+  function initTooltips() {
+    const tipEl = document.createElement("div");
+    tipEl.id = "uiTooltip";
+    tipEl.className = "ui-tooltip";
+    tipEl.setAttribute("role", "tooltip");
+    document.body.appendChild(tipEl);
+
+    let activeTarget = null;
+
+    function positionTooltip(target, clientX, clientY) {
+      const margin = 10;
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const rect = tipEl.getBoundingClientRect();
+      let left;
+      let top;
+
+      if (typeof clientX === "number" && typeof clientY === "number") {
+        left = clientX + 14;
+        top = clientY + 16;
+      } else {
+        const tr = target.getBoundingClientRect();
+        left = tr.left + tr.width / 2 - rect.width / 2;
+        top = tr.bottom + 8;
+      }
+
+      if (left + rect.width > vw - margin) {
+        left = Math.max(margin, vw - rect.width - margin);
+      }
+      if (left < margin) left = margin;
+
+      if (top + rect.height > vh - margin) {
+        const tr = target.getBoundingClientRect();
+        top = Math.max(margin, tr.top - rect.height - 8);
+      }
+      if (top < margin) top = margin;
+
+      tipEl.style.left = `${Math.round(left)}px`;
+      tipEl.style.top = `${Math.round(top)}px`;
+    }
+
+    function showTooltip(target, clientX, clientY) {
+      const text = target && target.getAttribute("data-tip");
+      if (!text) return;
+      activeTarget = target;
+      tipEl.textContent = text;
+      tipEl.classList.add("visible");
+      positionTooltip(target, clientX, clientY);
+    }
+
+    function hideTooltip() {
+      activeTarget = null;
+      tipEl.classList.remove("visible");
+    }
+
+    document.addEventListener("mouseover", (e) => {
+      const el = e.target && e.target.closest ? e.target.closest("[data-tip]") : null;
+      if (el) {
+        showTooltip(el, e.clientX, e.clientY);
+      } else if (activeTarget) {
+        hideTooltip();
+      }
+    });
+
+    document.addEventListener("mousemove", (e) => {
+      if (activeTarget) {
+        positionTooltip(activeTarget, e.clientX, e.clientY);
+      }
+    });
+
+    document.addEventListener("mouseout", (e) => {
+      if (!activeTarget) return;
+      const related = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest("[data-tip]") : null;
+      if (related !== activeTarget) {
+        hideTooltip();
+      }
+    });
+
+    document.addEventListener("focusin", (e) => {
+      const el = e.target && e.target.closest ? e.target.closest("[data-tip]") : null;
+      if (el) showTooltip(el);
+    });
+
+    document.addEventListener("focusout", hideTooltip);
+    document.addEventListener("scroll", hideTooltip, true);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") hideTooltip();
+    });
+  }
+
   // ---------- Init ----------
+  initTooltips();
   loadHealthAndHardware();
 })();
