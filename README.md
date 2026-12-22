@@ -8,6 +8,8 @@ python3 scripts/build_sperr.py      # Builds NCAR/SPERR sperr3d with OpenMP into
 python3 run_ui.py --port 8000       # Open http://127.0.0.1:8000 in your browser
 ```
 
+For a full end-to-end flowchart and module breakdown, see **[Architecture & Software Flowchart](docs/ARCHITECTURE.md)**.
+
 ---
 
 ## Introduction
