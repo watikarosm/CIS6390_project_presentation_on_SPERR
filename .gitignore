@@ -96,3 +96,21 @@ runs/
 uploads/
 .venv/
 .superpowers/
+.pytest_cache/
+
+# Media, IR sequences & SPERR archives (prevent accidental staging anywhere in repo)
+*.seq
+*.SEQ
+*.raw
+*.RAW
+*.stream
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.mkv
+*.avi
+*.webm
+*.tif
+*.tiff
+*.zip
