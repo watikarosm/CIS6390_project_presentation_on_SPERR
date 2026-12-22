@@ -114,3 +114,6 @@ uploads/
 *.tif
 *.tiff
 *.zip
+
+# Explicitly allow the bundled public FLIR LWIR test sample
+!samples/SampleSEQ.seq

@@ -111,7 +111,7 @@ Press **`Ctrl+C`** in the terminal to stop the server.
 ## 7. Your First Compression & Restore Workflow
 
 1. **Check the top status bar:** Confirm **`sperr3d: ok`** and **`ffmpeg: ok`** are green (hover over any badge, tab, or control in the UI for a plain-English explanation).
-2. **Select & Inspect a Source:** In **Compress & Compare**, click **Browse** (or drag-and-drop) a video (`.mp4`/`.mov`/`.mkv`), an image folder, or an IR `.seq` file (NorPix / FLIR / raw), then click **Inspect Source**.
+2. **Select & Inspect a Source:** In **Compress & Compare**, click **Browse** (or drag-and-drop) a video (`.mp4`/`.mov`/`.mkv`), an image folder, or an IR `.seq` file (NorPix / FLIR / raw)—or try the bundled public FLIR LWIR sample at **`samples/SampleSEQ.seq`** (`640×480`, 28 frames, 16-bit)—then click **Inspect Source**.
 3. **Review Pre-Flight & Recommendation:** Confirm the spectral **Band Tag** (`Visible`, `SWIR`, `MWIR`, `LWIR`, `Broadband`), review the 5-frame **Pre-Flight** health check, and click **Apply Recommended Config** (or run an **Accuracy Sweep** to compare multiple targets).
 4. **Compress & Inspect:** Click **Run SPERR Compression & Verification**. Compare frames with the **Split Slider**, **Side-by-Side**, **Error Heatmap**, or **MP4 Playback**, and hover over the canvas for exact `float32` pixel values.
 5. **Save Storage & Restore Later:**
