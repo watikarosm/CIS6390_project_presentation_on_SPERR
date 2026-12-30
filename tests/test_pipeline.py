@@ -168,3 +168,199 @@ def test_roofline_batch_multiprocessing_pipeline(tmp_path: Path):
     assert batch_res["roofline_plan"]["workers"] >= 1
     assert batch_res["aggregate"]["compression_ratio"] > 1.0
     assert batch_res["aggregate"]["pwe_passed"] is True
+
+
+def test_archive_sha256_zip_restore_separate_streams_and_mismatch_guard(tmp_path: Path):
+    import shutil
+    import zipfile
+    import pytest
+    from sperr_ui.pipeline import match_streams_to_manifest
+
+    settings = _test_settings(tmp_path)
+    seq_a = tmp_path / "scene_a.seq"
+    seq_b = tmp_path / "scene_b.seq"
+    expected_a = _make_norpix_seq(seq_a, frames=16, width=32, height=24, seed=1)
+    _make_norpix_seq(seq_b, frames=16, width=32, height=24, seed=99)
+
+    cfg_a = PipelineConfig(
+        source_path=str(seq_a),
+        band_tag="MWIR",
+        color_mode="grayscale",
+        chunk_size=8,
+        sperr_mode="pwe",
+        sperr_value=1e-2,
+        decompress_scope="all",
+        build_mp4=False,
+    )
+    cfg_b = cfg_a.model_copy(update={"source_path": str(seq_b)})
+
+    manifest_a = run_single_pipeline(cfg_a, settings)
+    manifest_b = run_single_pipeline(cfg_b, settings)
+    run_dir_a = settings.runs_dir / manifest_a.run_id
+    run_dir_b = settings.runs_dir / manifest_b.run_id
+
+    # 1. Every chunk records SHA-256 and exact byte size
+    assert len(manifest_a.chunks) == 2
+    ch = manifest_a.chunks[0].channels[0]
+    for rec in manifest_a.chunks:
+        assert ch in rec.stream_sha256 and len(rec.stream_sha256[ch]) == 64
+        assert rec.stream_sizes[ch] == (run_dir_a / rec.stream_files[ch]).stat().st_size
+
+    # 2. Direct restore from bundled .zip archive
+    zip_path = tmp_path / "portable_archive.zip"
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.write(run_dir_a / "manifest.json", arcname="manifest.json")
+        for rec in manifest_a.chunks:
+            for rel in rec.stream_files.values():
+                zf.write(run_dir_a / rel, arcname=rel)
+
+    res_zip = restore_archive(
+        RestoreConfig(manifest_path=str(zip_path), output_format="raw"),
+        settings,
+    )
+    vol_zip = np.fromfile(res_zip["output_path"], dtype=np.float32).reshape(expected_a.shape)
+    assert float(np.max(np.abs(vol_zip - expected_a.astype(np.float32)))) <= 1.05e-2
+
+    # 3. Classification separation: manifest.json in one folder, renamed .stream files in another
+    meta_only_dir = tmp_path / "meta_only"
+    streams_only_dir = tmp_path / "streams_only"
+    meta_only_dir.mkdir()
+    streams_only_dir.mkdir()
+    sep_manifest = meta_only_dir / "manifest.json"
+    shutil.copy2(run_dir_a / "manifest.json", sep_manifest)
+    for idx, rec in enumerate(manifest_a.chunks):
+        src_stream = run_dir_a / rec.stream_files[ch]
+        shutil.copy2(src_stream, streams_only_dir / f"opaque_blob_{idx}.stream")
+
+    report = match_streams_to_manifest(sep_manifest, search_dir=streams_only_dir)
+    assert report["ok"] is True
+    assert len(report["matched"]) == 2
+    assert all(m["verified_by"] == "sha256" for m in report["matched"])
+
+    res_sep = restore_archive(
+        RestoreConfig(
+            manifest_path=str(sep_manifest),
+            stream_dir=str(streams_only_dir),
+            output_format="raw",
+        ),
+        settings,
+    )
+    vol_sep = np.fromfile(res_sep["output_path"], dtype=np.float32).reshape(expected_a.shape)
+    assert float(np.max(np.abs(vol_sep - expected_a.astype(np.float32)))) <= 1.05e-2
+
+    # 4. Mismatch guard: swapping scene B's stream into scene A's folder must fail verification
+    bad_dir = tmp_path / "mismatched_streams"
+    bad_dir.mkdir()
+    shutil.copy2(run_dir_b / manifest_b.chunks[0].stream_files[ch], bad_dir / Path(manifest_a.chunks[0].stream_files[ch]).name)
+    shutil.copy2(run_dir_a / manifest_a.chunks[1].stream_files[ch], bad_dir / Path(manifest_a.chunks[1].stream_files[ch]).name)
+
+    bad_report = match_streams_to_manifest(sep_manifest, search_dir=bad_dir)
+    assert bad_report["ok"] is False
+    assert len(bad_report["mismatched"]) >= 1
+
+    with pytest.raises(ValueError, match="mismatch|integrity"):
+        restore_archive(
+            RestoreConfig(
+                manifest_path=str(sep_manifest),
+                stream_dir=str(bad_dir),
+                output_format="raw",
+            ),
+            settings,
+        )
+
+
+def test_batch_restore_zip_and_separated_pool_with_output_dir_and_chunks(tmp_path: Path):
+    import shutil
+    import zipfile
+    from sperr_ui.models import BatchRestoreConfig
+    from sperr_ui.pipeline import discover_archives, run_batch_restore
+
+    settings = _test_settings(tmp_path)
+    seq_a = tmp_path / "batch_a.seq"
+    seq_b = tmp_path / "batch_b.seq"
+    expected_a = _make_norpix_seq(seq_a, frames=16, width=32, height=24, seed=11)
+    expected_b = _make_norpix_seq(seq_b, frames=16, width=32, height=24, seed=22)
+
+    cfg_a = PipelineConfig(
+        source_path=str(seq_a),
+        band_tag="MWIR",
+        color_mode="grayscale",
+        chunk_size=8,
+        sperr_mode="pwe",
+        sperr_value=1e-2,
+        decompress_scope="all",
+        build_mp4=False,
+    )
+    cfg_b = cfg_a.model_copy(update={"source_path": str(seq_b)})
+    m_a = run_single_pipeline(cfg_a, settings)
+    m_b = run_single_pipeline(cfg_b, settings)
+    rd_a = settings.runs_dir / m_a.run_id
+    rd_b = settings.runs_dir / m_b.run_id
+
+    # Case 1: Separated manifests folder + shared .stream pool (opaque renamed files)
+    manifests_dir = tmp_path / "class_manifests"
+    pool_dir = tmp_path / "class_streams_pool"
+    out_sep_dir = tmp_path / "restored_sep"
+    manifests_dir.mkdir()
+    pool_dir.mkdir()
+
+    shutil.copy2(rd_a / "manifest.json", manifests_dir / "scene_a_manifest.json")
+    shutil.copy2(rd_b / "manifest.json", manifests_dir / "scene_b_manifest.json")
+
+    blob_idx = 0
+    for rd, m in ((rd_a, m_a), (rd_b, m_b)):
+        for rec in m.chunks:
+            for rel in rec.stream_files.values():
+                shutil.copy2(rd / rel, pool_dir / f"blob_{blob_idx:03d}.stream")
+                blob_idx += 1
+
+    found = discover_archives(manifests_dir)
+    assert len(found) == 2
+
+    res_sep = run_batch_restore(
+        BatchRestoreConfig(
+            manifest_paths=[str(p) for p in found],
+            stream_dir=str(pool_dir),
+            output_format="raw",
+            output_dir=str(out_sep_dir),
+            manual_workers=2,
+            manual_omp_threads=1,
+        ),
+        settings,
+    )
+    assert res_sep["completed"] == 2
+    assert res_sep["failed"] == 0
+    by_run = {it["run_id"]: it for it in res_sep["items"]}
+    vol_a = np.fromfile(by_run[m_a.run_id]["output_path"], dtype=np.float32).reshape(expected_a.shape)
+    vol_b = np.fromfile(by_run[m_b.run_id]["output_path"], dtype=np.float32).reshape(expected_b.shape)
+    assert float(np.max(np.abs(vol_a - expected_a.astype(np.float32)))) <= 1.05e-2
+    assert float(np.max(np.abs(vol_b - expected_b.astype(np.float32)))) <= 1.05e-2
+    assert str(out_sep_dir) in by_run[m_a.run_id]["output_path"]
+
+    # Case 2: Folder of .zip archives + chunk subset [0]
+    zips_dir = tmp_path / "zip_archives"
+    out_zip_dir = tmp_path / "restored_zips"
+    zips_dir.mkdir()
+    for name, rd, m in (("a.zip", rd_a, m_a), ("b.zip", rd_b, m_b)):
+        with zipfile.ZipFile(zips_dir / name, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.write(rd / "manifest.json", arcname="manifest.json")
+            for rec in m.chunks:
+                for rel in rec.stream_files.values():
+                    zf.write(rd / rel, arcname=rel)
+
+    zip_found = discover_archives(zips_dir)
+    assert len(zip_found) == 2
+
+    res_zips = run_batch_restore(
+        BatchRestoreConfig(
+            manifest_paths=[str(p) for p in zip_found],
+            output_format="raw",
+            output_dir=str(out_zip_dir),
+            chunk_indices=[0],
+            manual_workers=1,
+            manual_omp_threads=1,
+        ),
+        settings,
+    )
+    assert res_zips["completed"] == 2
+    assert all(it["frames"] == 8 for it in res_zips["items"])

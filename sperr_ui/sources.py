@@ -406,6 +406,7 @@ class FlirSeqSource(FrameSource):
         self.path = path
         file_size = path.stat().st_size
         self._frame_offsets: list[tuple[int, int, int]] = []  # (pixel_offset, width, height)
+        frame_timestamps: list[tuple[int, float]] = []
         self._fp = path.open("rb")
 
         pos = 0
@@ -444,6 +445,7 @@ class FlirSeqSource(FrameSource):
             idx_bytes = self._fp.read(idx_count * 32)
             max_end = pos + idx_offset + idx_count * 32
             found_pix = False
+            frame_ts: float | None = None
             for k in range(idx_count):
                 rec_off = k * 32
                 main_type = struct.unpack_from(f"{endian}H", idx_bytes, rec_off)[0]
@@ -454,6 +456,16 @@ class FlirSeqSource(FrameSource):
                 rec_end = pos + data_offset + data_size
                 if rec_end <= file_size and rec_end > max_end:
                     max_end = rec_end
+                if main_type == 0x20 and data_size >= 908 and pos + data_offset + 908 <= file_size:
+                    self._fp.seek(pos + data_offset + 900)
+                    ts_bytes = self._fp.read(8)
+                    if len(ts_bytes) == 8:
+                        sec, msec = struct.unpack_from(f"{endian}II", ts_bytes, 0)
+                        msec = msec & 0xFFFF
+                        if msec >= 1000:
+                            msec = msec % 1000
+                        if sec > 0:
+                            frame_ts = float(sec) + float(msec) / 1000.0
                 if main_type == 1 and data_size > 32 and pos + data_offset + 32 <= file_size:
                     self._fp.seek(pos + data_offset)
                     pix_hdr = self._fp.read(32)
@@ -467,11 +479,25 @@ class FlirSeqSource(FrameSource):
                         self._frame_offsets.append((pix_off, width, height))
                         found_pix = True
 
+            if found_pix and frame_ts is not None:
+                frame_timestamps.append((len(self._frame_offsets) - 1, frame_ts))
+
             pos = max_end if (found_pix and max_end > pos) else (pos + 4)
 
         if not self._frame_offsets:
             self._fp.close()
             raise ValueError(f"No valid FLIR FFF frames found in {path}")
+
+        detected_fps = 30.0
+        if len(frame_timestamps) >= 2:
+            i0, t0 = frame_timestamps[0]
+            i1, t1 = frame_timestamps[-1]
+            dt = t1 - t0
+            df = i1 - i0
+            if df > 0 and dt > 0.0:
+                cand_fps = df / dt
+                if 0.05 <= cand_fps <= 100000.0:
+                    detected_fps = cand_fps
 
         _, width, height = self._frame_offsets[0]
         frame_count = len(self._frame_offsets)
@@ -482,7 +508,7 @@ class FlirSeqSource(FrameSource):
             width=width,
             height=height,
             frame_count=frame_count,
-            fps=30.0,
+            fps=detected_fps,
             channels=1,
             native_dtype="uint16",
             bit_depth=16,

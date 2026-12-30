@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
+import tempfile
 import time
 import uuid
 import zipfile
@@ -19,6 +21,7 @@ from sperr_ui.config import AppSettings
 from sperr_ui.metrics import aggregate_raw_metrics, compare_videos, compute_chunk_metrics
 from sperr_ui.models import (
     BatchConfig,
+    BatchRestoreConfig,
     ChunkMetrics,
     ChunkRecord,
     CommandLogEntry,
@@ -55,6 +58,32 @@ def _make_run_id(prefix: str = "run") -> str:
     ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
     short = uuid.uuid4().hex[:6]
     return f"{prefix}_{ts}_{short}"
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def _extract_archive_zip(zip_path: Path, dest_dir: Path) -> Path:
+    dest_root = dest_dir.resolve()
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for info in zf.infolist():
+            target = (dest_root / info.filename).resolve()
+            if dest_root != target and dest_root not in target.parents:
+                raise ValueError(f"Unsafe path in archive zip: {info.filename!r}")
+        zf.extractall(dest_root)
+
+    direct = dest_root / "manifest.json"
+    if direct.is_file():
+        return direct
+    matches = sorted(dest_root.rglob("manifest.json"))
+    if not matches:
+        raise FileNotFoundError(f"No manifest.json found inside archive zip: {zip_path}")
+    return matches[0]
 
 
 def _require_sperr3d(settings: AppSettings) -> Path:
@@ -216,6 +245,9 @@ def run_single_pipeline(
                 )
                 if c_res.returncode != 0:
                     raise RuntimeError(f"sperr3d compression failed (rc={c_res.returncode}): {c_res.stderr}")
+
+                rec.stream_sizes[ch] = stream_path.stat().st_size
+                rec.stream_sha256[ch] = _sha256_file(stream_path)
 
                 comp_bytes += vol.nbytes
                 comp_frames += n_frames
@@ -602,54 +634,315 @@ def run_accuracy_sweep(
     return sweep_payload
 
 
+def _resolve_manifest_input(
+    manifest_input: str | Path,
+) -> tuple[Path, Path, tempfile.TemporaryDirectory[str] | None]:
+    """Resolve a manifest.json path, run directory, or bundled .zip archive.
+
+    Returns `(manifest_path, base_dir, temp_dir_or_None)`. Caller must clean up
+    `temp_dir_or_None` when not None.
+    """
+    src = Path(manifest_input).expanduser().resolve()
+    if src.is_file() and src.suffix.lower() == ".zip":
+        tmp_dir = tempfile.TemporaryDirectory(prefix="sperr_zip_")
+        try:
+            mp = _extract_archive_zip(src, Path(tmp_dir.name))
+        except Exception:
+            tmp_dir.cleanup()
+            raise
+        return mp, mp.parent, tmp_dir
+    if src.is_dir():
+        src = src / "manifest.json"
+    if not src.is_file():
+        raise FileNotFoundError(f"Manifest not found: {src}")
+    return src, src.parent, None
+
+
+def _match_streams_loaded(
+    manifest: RunManifest,
+    run_dir: Path,
+    selected: list[ChunkRecord],
+    search_dir: Path | None = None,
+    stream_files: list[str | Path] | None = None,
+) -> dict[str, Any]:
+    """Match and verify `.stream` files for `selected` chunks against `manifest`."""
+    metric_sizes: dict[tuple[int, str], int] = {
+        (cm.chunk_index, cm.channel): int(cm.stream_size) for cm in manifest.chunk_metrics
+    }
+
+    candidates: list[Path] = []
+    seen_paths: set[Path] = set()
+
+    def _add_candidate(p: Path) -> None:
+        rp = p.resolve()
+        if rp.is_file() and rp not in seen_paths:
+            seen_paths.add(rp)
+            candidates.append(rp)
+
+    if stream_files:
+        for sf in stream_files:
+            _add_candidate(Path(sf).expanduser())
+    if search_dir is not None:
+        sdir = search_dir.expanduser().resolve()
+        if not sdir.is_dir():
+            raise FileNotFoundError(f"Stream folder not found: {sdir}")
+        for p in sorted(sdir.rglob("*.stream")):
+            _add_candidate(p)
+    if not stream_files and search_dir is None:
+        for rec in selected:
+            for rel in rec.stream_files.values():
+                _add_candidate(run_dir / rel)
+        for p in sorted(run_dir.rglob("*.stream")):
+            _add_candidate(p)
+
+    size_cache: dict[Path, int] = {p: p.stat().st_size for p in candidates}
+    sha_cache: dict[Path, str] = {}
+
+    def _get_sha(p: Path) -> str:
+        val = sha_cache.get(p)
+        if val is None:
+            val = _sha256_file(p)
+            sha_cache[p] = val
+        return val
+
+    used: set[Path] = set()
+    matched: list[dict[str, Any]] = []
+    mismatched: list[dict[str, Any]] = []
+    missing: list[dict[str, Any]] = []
+    resolved_map: dict[tuple[int, str], Path] = {}
+
+    def _direct_candidates(expected_rel: str) -> list[Path]:
+        out: list[Path] = []
+        bases = [search_dir.expanduser().resolve()] if search_dir is not None else [run_dir]
+        for base in bases:
+            p1 = (base / expected_rel).resolve()
+            if p1 in seen_paths:
+                out.append(p1)
+            p2 = (base / Path(expected_rel).name).resolve()
+            if p2 in seen_paths and p2 not in out:
+                out.append(p2)
+        return out
+
+    for rec in selected:
+        for ch, expected_rel in rec.stream_files.items():
+            expected_sha = rec.stream_sha256.get(ch)
+            expected_size = rec.stream_sizes.get(ch)
+            if expected_size is None:
+                expected_size = metric_sizes.get((rec.chunk_index, ch))
+
+            direct_paths = _direct_candidates(expected_rel)
+            found_path: Path | None = None
+            verified_by: str = "filename"
+            direct_mismatch_reason: str | None = None
+
+            if expected_sha:
+                for dp in direct_paths:
+                    if dp in used:
+                        continue
+                    if expected_size is not None and size_cache[dp] != expected_size:
+                        direct_mismatch_reason = (
+                            f"{dp.name} size {size_cache[dp]} != expected {expected_size} bytes"
+                        )
+                        continue
+                    actual_sha = _get_sha(dp)
+                    if actual_sha == expected_sha:
+                        found_path = dp
+                        verified_by = "sha256"
+                        break
+                    direct_mismatch_reason = (
+                        f"{dp.name} SHA-256 {actual_sha[:12]}… != expected {expected_sha[:12]}…"
+                    )
+
+                if found_path is None:
+                    for cand in candidates:
+                        if cand in used:
+                            continue
+                        if expected_size is not None and size_cache[cand] != expected_size:
+                            continue
+                        if _get_sha(cand) == expected_sha:
+                            found_path = cand
+                            verified_by = "sha256"
+                            break
+
+            elif expected_size is not None:
+                for dp in direct_paths:
+                    if dp in used:
+                        continue
+                    if size_cache[dp] == expected_size:
+                        found_path = dp
+                        verified_by = "size"
+                        break
+                    direct_mismatch_reason = (
+                        f"{dp.name} size {size_cache[dp]} != expected {expected_size} bytes"
+                    )
+
+                if found_path is None:
+                    for cand in candidates:
+                        if cand in used:
+                            continue
+                        if size_cache[cand] == expected_size:
+                            found_path = cand
+                            verified_by = "size"
+                            break
+            else:
+                for dp in direct_paths:
+                    if dp not in used:
+                        found_path = dp
+                        verified_by = "filename"
+                        break
+                if found_path is None:
+                    expected_name = Path(expected_rel).name
+                    for cand in candidates:
+                        if cand not in used and cand.name == expected_name:
+                            found_path = cand
+                            verified_by = "filename"
+                            break
+
+            if found_path is not None:
+                used.add(found_path)
+                resolved_map[(rec.chunk_index, ch)] = found_path
+                matched.append(
+                    {
+                        "chunk_index": rec.chunk_index,
+                        "channel": ch,
+                        "expected_rel": expected_rel,
+                        "matched_path": str(found_path),
+                        "verified_by": verified_by,
+                        "size": size_cache[found_path],
+                    }
+                )
+            elif direct_mismatch_reason is not None:
+                mismatched.append(
+                    {
+                        "chunk_index": rec.chunk_index,
+                        "channel": ch,
+                        "expected_rel": expected_rel,
+                        "reason": direct_mismatch_reason,
+                    }
+                )
+            else:
+                missing.append(
+                    {
+                        "chunk_index": rec.chunk_index,
+                        "channel": ch,
+                        "expected_rel": expected_rel,
+                    }
+                )
+
+    return {
+        "ok": len(mismatched) == 0 and len(missing) == 0,
+        "run_id": manifest.run_id,
+        "matched": matched,
+        "mismatched": mismatched,
+        "missing": missing,
+        "resolved_map": resolved_map,
+    }
+
+
+def match_streams_to_manifest(
+    manifest_path: str | Path,
+    search_dir: str | Path | None = None,
+    stream_files: list[str | Path] | None = None,
+    chunk_indices: list[int] | None = None,
+) -> dict[str, Any]:
+    """Verify and auto-match `.stream` files against a `manifest.json`, run folder, or `.zip`."""
+    mp, run_dir, tmp_dir = _resolve_manifest_input(manifest_path)
+    try:
+        manifest = RunManifest.model_validate_json(mp.read_text(encoding="utf-8"))
+        target_set = set(chunk_indices) if chunk_indices is not None else None
+        selected = [c for c in manifest.chunks if target_set is None or c.chunk_index in target_set]
+        sdir = Path(search_dir) if search_dir else None
+        report = _match_streams_loaded(
+            manifest=manifest,
+            run_dir=run_dir,
+            selected=selected,
+            search_dir=sdir,
+            stream_files=stream_files,
+        )
+        return {
+            "ok": report["ok"],
+            "run_id": report["run_id"],
+            "matched": report["matched"],
+            "mismatched": report["mismatched"],
+            "missing": report["missing"],
+        }
+    finally:
+        if tmp_dir is not None:
+            tmp_dir.cleanup()
+
+
 def restore_archive(
     config: RestoreConfig,
     settings: AppSettings,
     progress_cb: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
-    manifest_path = Path(config.manifest_path).expanduser().resolve()
-    if manifest_path.is_dir():
-        manifest_path = manifest_path / "manifest.json"
-    if not manifest_path.is_file():
-        raise FileNotFoundError(f"Manifest not found: {manifest_path}")
+    mp, run_dir, tmp_dir = _resolve_manifest_input(config.manifest_path)
+    try:
+        sperr3d = _require_sperr3d(settings)
+        ffmpeg = _optional_ffmpeg(settings)
+        manifest = RunManifest.model_validate_json(mp.read_text(encoding="utf-8"))
 
-    sperr3d = _require_sperr3d(settings)
-    ffmpeg = _optional_ffmpeg(settings)
-    run_dir = manifest_path.parent
-    manifest = RunManifest.model_validate_json(manifest_path.read_text(encoding="utf-8"))
+        target_set = set(config.chunk_indices) if config.chunk_indices is not None else None
+        selected = [c for c in manifest.chunks if target_set is None or c.chunk_index in target_set]
+        if not selected:
+            raise ValueError("No matching chunks found in archive manifest.")
 
-    target_set = set(config.chunk_indices) if config.chunk_indices is not None else None
-    selected = [c for c in manifest.chunks if target_set is None or c.chunk_index in target_set]
-    if not selected:
-        raise ValueError("No matching chunks found in archive manifest.")
+        sdir = Path(config.stream_dir) if config.stream_dir else None
+        resolved_map: dict[tuple[int, str], Path] = {}
+        if config.verify_integrity or sdir is not None or config.stream_files:
+            match_report = _match_streams_loaded(
+                manifest=manifest,
+                run_dir=run_dir,
+                selected=selected,
+                search_dir=sdir,
+                stream_files=config.stream_files,
+            )
+            if config.verify_integrity and match_report["mismatched"]:
+                details = "; ".join(
+                    f"chunk {m['chunk_index']} ({m['channel']}): {m['reason']}"
+                    for m in match_report["mismatched"]
+                )
+                raise ValueError(f"Stream integrity mismatch detected: {details}")
+            if match_report["missing"]:
+                details = ", ".join(m["expected_rel"] for m in match_report["missing"])
+                raise FileNotFoundError(f"Missing archive stream file(s): {details}")
+            resolved_map = match_report["resolved_map"]
 
-    restore_id = _make_run_id("restore")
-    out_dir = run_dir / "restored" / restore_id
-    out_dir.mkdir(parents=True, exist_ok=True)
-    omp_threads = max(1, manifest.roofline_plan.omp_threads)
+        restore_id = _make_run_id("restore")
+        if config.output_dir:
+            out_dir = Path(config.output_dir).expanduser().resolve() / manifest.run_id
+        elif tmp_dir is not None:
+            out_dir = settings.runs_dir / manifest.run_id / "restored" / restore_id
+        else:
+            out_dir = run_dir / "restored" / restore_id
+        out_dir.mkdir(parents=True, exist_ok=True)
+        omp_threads = max(1, manifest.roofline_plan.omp_threads)
 
-    decompressed_chunks: list[tuple[ChunkRecord, dict[str, np.ndarray]]] = []
-    for idx, rec in enumerate(selected):
-        _emit(
-            progress_cb,
-            {
-                "stage": "restore_decompress",
-                "progress": 0.1 + 0.6 * (idx / max(1, len(selected))),
-                "message": f"Decompressing chunk {rec.chunk_index}...",
-            },
-        )
-        ch_vols: dict[str, np.ndarray] = {}
-        for ch, stream_rel in rec.stream_files.items():
-            stream_p = run_dir / stream_rel
-            if not stream_p.is_file():
-                raise FileNotFoundError(f"Missing archive stream file: {stream_p}")
-            tmp_raw = out_dir / f"tmp_c{rec.chunk_index:04d}_{ch}.raw"
-            res = decompress_volume(sperr3d, stream_p, tmp_raw, omp_threads=omp_threads)
-            if res.returncode != 0:
-                raise RuntimeError(f"Archive decompression failed: {res.stderr}")
-            ch_vols[ch] = np.fromfile(tmp_raw, dtype=np.float32).reshape((rec.frame_count, rec.height, rec.width))
-            tmp_raw.unlink(missing_ok=True)
-        decompressed_chunks.append((rec, ch_vols))
+        decompressed_chunks: list[tuple[ChunkRecord, dict[str, np.ndarray]]] = []
+        for idx, rec in enumerate(selected):
+            _emit(
+                progress_cb,
+                {
+                    "stage": "restore_decompress",
+                    "progress": 0.1 + 0.6 * (idx / max(1, len(selected))),
+                    "message": f"Decompressing chunk {rec.chunk_index}...",
+                },
+            )
+            ch_vols: dict[str, np.ndarray] = {}
+            for ch, stream_rel in rec.stream_files.items():
+                stream_p = resolved_map.get((rec.chunk_index, ch), run_dir / stream_rel)
+                if not stream_p.is_file():
+                    raise FileNotFoundError(f"Missing archive stream file: {stream_p}")
+                tmp_raw = out_dir / f"tmp_c{rec.chunk_index:04d}_{ch}.raw"
+                res = decompress_volume(sperr3d, stream_p, tmp_raw, omp_threads=omp_threads)
+                if res.returncode != 0:
+                    raise RuntimeError(f"Archive decompression failed: {res.stderr}")
+                ch_vols[ch] = np.fromfile(tmp_raw, dtype=np.float32).reshape((rec.frame_count, rec.height, rec.width))
+                tmp_raw.unlink(missing_ok=True)
+            decompressed_chunks.append((rec, ch_vols))
+    finally:
+        if tmp_dir is not None:
+            tmp_dir.cleanup()
 
     is_rgb = manifest.config.color_mode == "rgb" and all(set(v.keys()) >= {"R", "G", "B"} for _, v in decompressed_chunks)
     total_frames = sum(rec.frame_count for rec, _ in decompressed_chunks)
@@ -672,6 +965,7 @@ def restore_archive(
             "run_id": manifest.run_id,
             "format": "raw",
             "frames": total_frames,
+            "fps": float(fps),
             "shape": list(full.shape),
             "output_path": str(out_path),
         }
@@ -703,6 +997,7 @@ def restore_archive(
             "run_id": manifest.run_id,
             "format": "mp4",
             "frames": total_frames,
+            "fps": float(fps),
             "output_path": str(out_path),
         }
 
@@ -742,6 +1037,8 @@ def restore_archive(
         "run_id": manifest.run_id,
         "format": config.output_format,
         "frames": frame_counter,
+        "fps": float(fps),
+        "frames_dir": str(frames_dir),
         "output_path": str(zip_path),
     }
 
@@ -889,5 +1186,196 @@ def run_batch_pipeline(
         "hardware": hw.model_dump(),
         "roofline_plan": plan.model_dump(),
         "aggregate": aggregate,
+        "items": results,
+    }
+
+
+def _is_manifest_json(path: Path) -> bool:
+    if not path.is_file() or path.suffix.lower() != ".json":
+        return False
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    return isinstance(data, dict) and "run_id" in data and "chunks" in data and "source" in data
+
+
+def _is_archive_zip(path: Path) -> bool:
+    if not path.is_file() or path.suffix.lower() != ".zip":
+        return False
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            return any(Path(name).name == "manifest.json" for name in zf.namelist())
+    except Exception:
+        return False
+
+
+def discover_archives(folder: str | Path) -> list[Path]:
+    """Recursively discover SPERR archive `.zip` files and manifest `.json` files in `folder`."""
+    root = Path(folder).expanduser().resolve()
+    if root.is_file():
+        return [root] if (_is_archive_zip(root) or _is_manifest_json(root)) else []
+    if not root.is_dir():
+        raise FileNotFoundError(f"Archive folder not found: {root}")
+
+    found: list[Path] = []
+    for p in sorted(root.rglob("*")):
+        if not p.is_file():
+            continue
+        low = p.suffix.lower()
+        if low == ".zip" and _is_archive_zip(p):
+            found.append(p)
+        elif low == ".json" and _is_manifest_json(p):
+            found.append(p)
+    return found
+
+
+def _batch_restore_worker(cfg_json: str, settings_dict: dict[str, Any]) -> dict[str, Any]:
+    cfg = RestoreConfig.model_validate_json(cfg_json)
+    settings = AppSettings(
+        sperr3d_path=settings_dict["sperr3d_path"],
+        ffmpeg_path=settings_dict["ffmpeg_path"],
+        runs_dir=Path(settings_dict["runs_dir"]),
+        uploads_dir=Path(settings_dict["uploads_dir"]),
+    )
+    res = restore_archive(cfg, settings)
+    return {
+        "manifest_path": cfg.manifest_path,
+        "status": "completed",
+        **res,
+    }
+
+
+def run_batch_restore(
+    config: BatchRestoreConfig,
+    settings: AppSettings,
+    progress_cb: Callable[[dict[str, Any]], None] | None = None,
+) -> dict[str, Any]:
+    """Restore a batch of SPERR archives (`.zip` or separated `manifest.json` + `.stream` pool)."""
+    if not config.manifest_paths:
+        raise ValueError("Batch restore queue is empty.")
+    _require_sperr3d(settings)
+
+    hw = probe_hardware()
+    plan = plan_roofline_concurrency(
+        hw=hw,
+        num_tasks=len(config.manifest_paths),
+        chunk_frames=100,
+        height=480,
+        width=640,
+        channels=1,
+        ram_budget_fraction=config.ram_budget_fraction,
+        max_io_workers=config.max_io_workers,
+        manual_workers=config.manual_workers,
+        manual_omp_threads=config.manual_omp_threads,
+    )
+
+    settings_dict = {
+        "sperr3d_path": settings.sperr3d_path,
+        "ffmpeg_path": settings.ffmpeg_path,
+        "runs_dir": str(settings.runs_dir),
+        "uploads_dir": str(settings.uploads_dir),
+    }
+
+    item_cfgs = [
+        RestoreConfig(
+            manifest_path=mp,
+            output_format=config.output_format,
+            output_dir=config.output_dir,
+            chunk_indices=config.chunk_indices,
+            fps=config.fps,
+            stream_dir=config.stream_dir,
+            verify_integrity=config.verify_integrity,
+        )
+        for mp in config.manifest_paths
+    ]
+
+    _emit(
+        progress_cb,
+        {
+            "stage": "batch_restore_dispatch",
+            "progress": 0.05,
+            "message": f"Restoring {len(item_cfgs)} archives across {plan.workers} workers ({plan.bottleneck})...",
+            "roofline_plan": plan.model_dump(),
+        },
+    )
+
+    t0 = time.perf_counter()
+    results: list[dict[str, Any]] = []
+    completed_count = 0
+    failed_count = 0
+
+    if plan.workers <= 1 or len(item_cfgs) == 1:
+        for idx, icfg in enumerate(item_cfgs):
+            try:
+                res = _batch_restore_worker(icfg.model_dump_json(), settings_dict)
+                results.append(res)
+                completed_count += 1
+            except Exception as exc:
+                failed_count += 1
+                results.append(
+                    {
+                        "manifest_path": icfg.manifest_path,
+                        "run_id": None,
+                        "status": "failed",
+                        "error": str(exc),
+                    }
+                )
+            done = idx + 1
+            _emit(
+                progress_cb,
+                {
+                    "stage": "batch_restore_running",
+                    "progress": 0.05 + 0.90 * (done / len(item_cfgs)),
+                    "message": f"Batch restore: {done}/{len(item_cfgs)} finished ({failed_count} failed).",
+                    "completed": completed_count,
+                    "failed": failed_count,
+                },
+            )
+    else:
+        import multiprocessing
+
+        mp_ctx = multiprocessing.get_context("spawn")
+        with ProcessPoolExecutor(max_workers=plan.workers, mp_context=mp_ctx) as pool:
+            future_to_cfg = {
+                pool.submit(_batch_restore_worker, icfg.model_dump_json(), settings_dict): icfg
+                for icfg in item_cfgs
+            }
+            for fut in as_completed(future_to_cfg):
+                icfg = future_to_cfg[fut]
+                try:
+                    res = fut.result()
+                    results.append(res)
+                    completed_count += 1
+                except Exception as exc:
+                    failed_count += 1
+                    results.append(
+                        {
+                            "manifest_path": icfg.manifest_path,
+                            "run_id": None,
+                            "status": "failed",
+                            "error": str(exc),
+                        }
+                    )
+                done = completed_count + failed_count
+                _emit(
+                    progress_cb,
+                    {
+                        "stage": "batch_restore_running",
+                        "progress": 0.05 + 0.90 * (done / len(item_cfgs)),
+                        "message": f"Batch restore: {done}/{len(item_cfgs)} finished ({failed_count} failed).",
+                        "completed": completed_count,
+                        "failed": failed_count,
+                    },
+                )
+
+    elapsed = time.perf_counter() - t0
+    _emit(progress_cb, {"stage": "completed", "progress": 1.0, "message": "Batch restore complete."})
+    return {
+        "batch_restore_id": _make_run_id("brestore"),
+        "completed": completed_count,
+        "failed": failed_count,
+        "elapsed_sec": round(elapsed, 4),
+        "roofline_plan": plan.model_dump(),
         "items": results,
     }

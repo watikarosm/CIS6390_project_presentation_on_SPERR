@@ -1,0 +1,1 @@
+"""Native PySide6 desktop GUI package for wesperr (SPERR Media & IR Sequence Lab)."""

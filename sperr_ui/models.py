@@ -202,6 +202,8 @@ class ChunkRecord(BaseModel):
     channels: list[str]
     orig_raw_files: dict[str, str] = Field(default_factory=dict)
     stream_files: dict[str, str] = Field(default_factory=dict)
+    stream_sha256: dict[str, str] = Field(default_factory=dict)
+    stream_sizes: dict[str, int] = Field(default_factory=dict)
     decomp_raw_files: dict[str, str] = Field(default_factory=dict)
     ref_min: dict[str, float] = Field(default_factory=dict)
     ref_max: dict[str, float] = Field(default_factory=dict)
@@ -261,5 +263,23 @@ class BatchConfig(BaseModel):
 class RestoreConfig(BaseModel):
     manifest_path: str
     output_format: Literal["mp4", "raw", "tiff", "png"] = "mp4"
+    output_dir: str | None = None
     chunk_indices: list[int] | None = None
     fps: float | None = None
+    stream_dir: str | None = None
+    stream_files: list[str] | None = None
+    verify_integrity: bool = True
+
+
+class BatchRestoreConfig(BaseModel):
+    manifest_paths: list[str]
+    output_format: Literal["mp4", "raw", "tiff", "png"] = "mp4"
+    output_dir: str | None = None
+    stream_dir: str | None = None
+    chunk_indices: list[int] | None = None
+    fps: float | None = None
+    verify_integrity: bool = True
+    manual_workers: int | None = None
+    manual_omp_threads: int | None = None
+    max_io_workers: int = Field(4, ge=1)
+    ram_budget_fraction: float = Field(0.60, gt=0.05, le=0.95)
