@@ -97,6 +97,7 @@ uploads/
 .venv/
 .superpowers/
 .pytest_cache/
+trash/
 
 # Media, IR sequences & SPERR archives (prevent accidental staging anywhere in repo)
 *.seq

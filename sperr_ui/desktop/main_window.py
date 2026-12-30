@@ -163,7 +163,10 @@ class _ShortcutFilter(QObject):
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if not isinstance(watched, QWidget):
             return False
-        if watched is not self._window and not self._window.isAncestorOf(watched):
+        try:
+            if watched is not self._window and not self._window.isAncestorOf(watched):
+                return False
+        except RuntimeError:
             return False
         focus = QApplication.focusWidget()
         is_edit = self._is_editable(focus)

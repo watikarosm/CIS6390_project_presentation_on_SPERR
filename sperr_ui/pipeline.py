@@ -1122,7 +1122,10 @@ def run_batch_pipeline(
     completed_count = 0
     failed_count = 0
 
-    with ProcessPoolExecutor(max_workers=plan.workers) as pool:
+    import multiprocessing
+
+    mp_ctx = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=plan.workers, mp_context=mp_ctx) as pool:
         future_to_item = {
             pool.submit(_batch_worker, item.model_dump_json(), settings_dict, plan.omp_threads): item
             for item in config.items

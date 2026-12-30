@@ -9,7 +9,6 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-import cv2
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
@@ -38,7 +37,7 @@ from sperr_ui.pipeline import (
 from sperr_ui.recommender import load_observations, recommend_config
 from sperr_ui.roofline import plan_roofline_concurrency, probe_hardware
 from sperr_ui.sources import IMAGE_EXTS, VIDEO_EXTS, inspect_source
-from sperr_ui.sperr_runner import anchor_normalize_to_uint8, probe_sperr3d_version
+from sperr_ui.sperr_runner import probe_sperr3d_version
 from sperr_ui.viewer import RawFilesPurgedError, read_pixel_values, render_frame_png
 
 
